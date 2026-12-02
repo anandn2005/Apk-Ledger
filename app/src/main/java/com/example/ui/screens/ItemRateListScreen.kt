@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -13,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.TextRange
@@ -20,6 +24,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -58,6 +63,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.cardPressScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -66,7 +72,9 @@ import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
 import com.example.data.AppPreferencesManager
 import com.example.data.RateVariant
+import com.example.ui.components.IosCollapsingHeaderContainer
 import com.example.ui.components.IosScrollbarPill
+import com.example.ui.components.rememberIosCollapseProgress
 import com.example.ui.components.FluentPriceHistoryChart
 import com.example.ui.components.rememberIsolatedNestedScrollConnection
 import com.example.ui.components.CategoryIconPickerDialog
@@ -88,16 +96,23 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
+import com.example.sync.SyncStatus
 import com.example.ui.components.AnimatedPillSearchBar
+import com.example.ui.components.AnimatedRollingText
+import com.example.ui.components.AppMotion
 import com.example.ui.components.CloudSyncStatusBadge
+import com.example.ui.components.ConfirmActionSheet
+import com.example.ui.components.EmptyStateType
+import com.example.ui.components.IOSPullToRefreshBox
+import com.example.ui.components.LocalReducedMotion
+import com.example.ui.components.PremiumEmptyState
 import com.example.ui.components.ScrollEdgeShadow
 import com.example.ui.components.rememberCanScrollBack
+import com.example.ui.components.rememberDelayedSkeletonVisible
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.data.RateItemEntity
 import com.example.data.Money
 import com.example.data.MoneyMath
@@ -117,7 +132,8 @@ data class PricePoint(
     val date: Long,
     val buyRate: Double,
     val sellPrice: Double,
-    val sellPriceStr: String = ""
+    val sellPriceStr: String = "",
+    val qty: Double? = null
 ) {
     fun getDisplaySellPrice(): String {
         val cleanStr = if (sellPriceStr.isNotBlank()) sellPriceStr.substringBefore(" (").trim() else String.format("%.2f", sellPrice)
@@ -133,12 +149,18 @@ fun parsePriceHistory(json: String): List<PricePoint> {
         val array = JSONArray(json)
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
+            val parsedQty = if (obj.has("qty") && !obj.isNull("qty")) {
+                obj.optDouble("qty", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            } else {
+                null
+            }
             list.add(
                 PricePoint(
                     date = obj.optLong("date", System.currentTimeMillis()),
                     buyRate = obj.optDouble("buyRate", 0.0),
                     sellPrice = obj.optDouble("sellPrice", 0.0),
-                    sellPriceStr = obj.optString("sellPriceStr", "")
+                    sellPriceStr = obj.optString("sellPriceStr", ""),
+                    qty = parsedQty
                 )
             )
         }
@@ -161,6 +183,9 @@ fun encodePriceHistory(list: List<PricePoint>): String {
             obj.put("buyRate", p.buyRate)
             obj.put("sellPrice", p.sellPrice)
             obj.put("sellPriceStr", p.sellPriceStr)
+            if (p.qty != null && p.qty.isFinite() && p.qty > 0.0) {
+                obj.put("qty", p.qty)
+            }
             array.put(obj)
         }
         array.toString()
@@ -212,11 +237,12 @@ fun ItemRateListScreen(
 
     val listState = rememberLazyListState()
     val canScrollBack = rememberCanScrollBack(listState)
+    val collapseProgress = rememberIosCollapseProgress(listState)
+    var isSearchActive by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val categoryRowState = rememberLazyListState()
     var isCategoryPillsVisible by rememberSaveable { mutableStateOf(false) }
 
-    val haptic = LocalHapticFeedback.current
     val view = LocalView.current
 
     // Pinned section states
@@ -244,8 +270,7 @@ fun ItemRateListScreen(
     val triggerPinWithUndo: (idsToPin: Collection<String>) -> Unit = { idsToPin ->
         val beforeIds = state.pinnedRateItemIds
         val newlyPinnedCount = idsToPin.count { it !in pinnedSet }.coerceAtLeast(idsToPin.size)
-        AppHaptics.performTap(view)
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        AppHaptics.light(view)
         viewModel.pinRateItems(idsToPin)
         pinUndoBanner = PinUndoBannerState(
             message = AppStrings.itemsPinnedMessage(newlyPinnedCount, state.selectedLanguage),
@@ -256,16 +281,13 @@ fun ItemRateListScreen(
     val triggerUnpinWithUndo: (idsToUnpin: Collection<String>) -> Unit = { idsToUnpin ->
         val beforeIds = state.pinnedRateItemIds
         val unpinnedCount = idsToUnpin.count { it in pinnedSet }.coerceAtLeast(idsToUnpin.size)
-        AppHaptics.performTap(view)
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        AppHaptics.light(view)
         viewModel.unpinRateItems(idsToUnpin)
         pinUndoBanner = PinUndoBannerState(
             message = AppStrings.itemsUnpinnedMessage(unpinnedCount, state.selectedLanguage),
             previousPinnedIds = beforeIds
         )
     }
-
-    val isHeaderVisible = true
 
     val pullToRevealConnection = remember {
         object : NestedScrollConnection {
@@ -293,44 +315,70 @@ fun ItemRateListScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-    ) {
-            // Header Bar - Selection mode or Normal header
-            if (isSelectionMode) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { selectedItemIds = emptySet() }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Clear Selection",
-                                        tint = Color(0xFF8E8E93)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text(
-                                    text = "${selectedItemIds.size} Selected",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
+    var localRateQuery by remember { mutableStateOf(state.rateSearchQuery) }
+    LaunchedEffect(state.rateSearchQuery) {
+        if (state.rateSearchQuery != localRateQuery) {
+            localRateQuery = state.rateSearchQuery
+        }
+    }
+
+    IosCollapsingHeaderContainer(
+        title = AppStrings.navItems(state.selectedLanguage),
+        collapseProgress = collapseProgress,
+        isSearchActive = isSearchActive || localRateQuery.isNotBlank(),
+        isSelectionMode = isSelectionMode,
+        titleHorizontalPadding = 96.dp,
+        modifier = modifier,
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NotesHeaderIconButton(
+                    hasDueReminder = state.hasDueOrOverdueNoteReminder,
+                    onClick = onOpenNotes
+                )
+                CloudSyncStatusBadge(
+                    syncState = state.syncState,
+                    authUser = state.authUser,
+                    onTriggerSync = { viewModel.triggerCloudSync() },
+                    onOpenSettings = onOpenSettings
+                )
+            }
+        },
+        selectionTopBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { selectedItemIds = emptySet() }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear Selection",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = "${selectedItemIds.size} Selected",
+                                style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
 
+                            val selectLedgerColors = LocalLedgerColors.current
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -354,15 +402,15 @@ fun ItemRateListScreen(
                                         }
                                         selectedItemIds = emptySet()
                                     },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.Large,
                                     color = if (anySelectedUnpinned) {
-                                        StatusEmerald.copy(alpha = 0.14f)
+                                        selectLedgerColors.creditContainer
                                     } else {
-                                        if (isAppInDarkTheme()) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+                                        MaterialTheme.colorScheme.surfaceVariant
                                     },
                                     border = BorderStroke(
-                                        1.dp,
-                                        if (anySelectedUnpinned) StatusEmerald.copy(alpha = 0.4f) else Color.Transparent
+                                        0.5.dp,
+                                        if (anySelectedUnpinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent
                                     ),
                                     modifier = Modifier
                                         .height(34.dp)
@@ -374,9 +422,9 @@ fun ItemRateListScreen(
                                         modifier = Modifier.padding(horizontal = 10.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.PushPin,
+                                            imageVector = Icons.Outlined.PushPin,
                                             contentDescription = pinActionLabel,
-                                            tint = if (anySelectedUnpinned) StatusEmerald else Color(0xFF8E8E93),
+                                            tint = if (anySelectedUnpinned) selectLedgerColors.creditStrong else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier
                                                 .size(16.dp)
                                                 .graphicsLayer { rotationZ = if (anySelectedUnpinned) 35f else 0f }
@@ -385,7 +433,7 @@ fun ItemRateListScreen(
                                             text = pinActionLabel,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (anySelectedUnpinned) StatusEmerald else MaterialTheme.colorScheme.onSurface
+                                            color = if (anySelectedUnpinned) selectLedgerColors.creditStrong else MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -404,96 +452,36 @@ fun ItemRateListScreen(
                                     Icon(
                                         imageVector = if (allSelected) Icons.Outlined.CheckCircle else Icons.Outlined.SelectAll,
                                         contentDescription = if (allSelected) "Deselect All" else "Select All",
-                                        tint = if (allSelected) StatusEmerald else Color(0xFF8E8E93)
+                                        tint = if (allSelected) selectLedgerColors.creditStrong else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 
                                 // Delete action: neutral gray outline icon by default
                                 IconButton(
-                                    onClick = { showConfirmMassDeleteDialog = true }
+                                    onClick = {
+                                        AppHaptics.warning(view)
+                                        showConfirmMassDeleteDialog = true
+                                    }
                                 ) {
                                     Icon(
                                         Icons.Outlined.Delete,
                                         contentDescription = "Delete Selected Items",
-                                        tint = Color(0xFF8E8E93)
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
-                        HorizontalDivider(
-                            color = if (isAppInDarkTheme()) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),
-                            thickness = 1.dp
-                        )
+                        HairlineDivider()
                     }
                 }
-            } else {
+        },
+        pinnedControls = {
+            if (!isSelectionMode) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 ) {
-                    // Collapsing Title Row (ItemList title + sync status)
-                    AnimatedVisibility(
-                        visible = isHeaderVisible,
-                        enter = expandVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        ) + fadeIn(animationSpec = tween(180)),
-                        exit = shrinkVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        ) + fadeOut(animationSpec = tween(180))
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Items",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.5).sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    NotesHeaderIconButton(
-                                        hasDueReminder = state.hasDueOrOverdueNoteReminder,
-                                        onClick = onOpenNotes
-                                    )
-                                    CloudSyncStatusBadge(
-                                        syncState = state.syncState,
-                                        authUser = state.authUser,
-                                        onTriggerSync = { viewModel.triggerCloudSync() },
-                                        onOpenSettings = onOpenSettings
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
-                    }
-
-                    // Search Bar + Category Filter Toggle: Permanently visible at top
-                    var localRateQuery by remember { mutableStateOf(state.rateSearchQuery) }
-                    LaunchedEffect(state.rateSearchQuery) {
-                        if (state.rateSearchQuery != localRateQuery) {
-                            localRateQuery = state.rateSearchQuery
-                        }
-                    }
-
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -508,6 +496,7 @@ fun ItemRateListScreen(
                                     localRateQuery = newQuery
                                     viewModel.setRateSearchQuery(newQuery)
                                 },
+                                onSearchActiveChange = { isSearchActive = it },
                                 placeholderSequence = listOf(
                                     "Search items...",
                                     "Search Pulses",
@@ -520,25 +509,27 @@ fun ItemRateListScreen(
                         }
 
                         // Cart Mode Toggle Button (+ / - Quantity Stepper)
+                        val isControlsDark = isAppInDarkTheme()
+                        val controlsLedgerColors = LocalLedgerColors.current
                         val isCartModeActive = isCounterMode || cartItemsMap.isNotEmpty()
                         Surface(
                             onClick = {
                                 isCounterMode = !isCounterMode
                                 isCompactView = false
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             color = if (isCartModeActive)
-                                MaterialTheme.colorScheme.primaryContainer
+                                controlsLedgerColors.creditContainer
                             else
-                                if (isAppInDarkTheme()) DarkSurfaceVariant else Color(0xFFF1F5F9),
+                                MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
-                                1.dp,
+                                0.5.dp,
                                 if (isCartModeActive)
-                                    Color(0xFF10B981)
+                                    MaterialTheme.colorScheme.primary
                                 else
-                                    if (isAppInDarkTheme()) DarkBorder else Color(0xFFCBD5E1)
+                                    restingCardBorderColor(isControlsDark)
                             ),
-                            shadowElevation = 1.dp,
+                            shadowElevation = CardElevations.Resting,
                             modifier = Modifier
                                 .height(44.dp)
                                 .testTag("rate_cart_mode_toggle")
@@ -552,36 +543,37 @@ fun ItemRateListScreen(
                                     imageVector = Icons.Outlined.ShoppingCart,
                                     contentDescription = "Cart",
                                     tint = if (isCartModeActive)
-                                        Color(0xFF10B981)
+                                        controlsLedgerColors.creditStrong
                                     else
-                                        Color(0xFF64748B),
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "Cart",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isCartModeActive) Color(0xFF10B981) else Color(0xFF64748B)
+                                    color = if (isCartModeActive) controlsLedgerColors.creditStrong else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
                         // Category Filter Toggle Button with label (#6)
+                        val isFilterActive = isCategoryPillsVisible || state.selectedRateCategory != "ALL"
                         Surface(
                             onClick = { isCategoryPillsVisible = !isCategoryPillsVisible },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isCategoryPillsVisible || state.selectedRateCategory != "ALL")
-                                MaterialTheme.colorScheme.primaryContainer
+                            shape = AppShapes.Medium,
+                            color = if (isFilterActive)
+                                controlsLedgerColors.creditContainer
                             else
-                                if (isAppInDarkTheme()) DarkSurfaceVariant else Color(0xFFF1F5F9),
+                                MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
-                                1.dp,
-                                if (isCategoryPillsVisible || state.selectedRateCategory != "ALL")
-                                    Color(0xFF10B981)
+                                0.5.dp,
+                                if (isFilterActive)
+                                    MaterialTheme.colorScheme.primary
                                 else
-                                    if (isAppInDarkTheme()) DarkBorder else Color(0xFFCBD5E1)
+                                    restingCardBorderColor(isControlsDark)
                             ),
-                            shadowElevation = 1.dp,
+                            shadowElevation = CardElevations.Resting,
                             modifier = Modifier.height(44.dp)
                         ) {
                             Column(
@@ -590,19 +582,19 @@ fun ItemRateListScreen(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isCategoryPillsVisible) Icons.Default.FilterListOff else Icons.Default.FilterList,
+                                    imageVector = if (isCategoryPillsVisible) Icons.Outlined.FilterListOff else Icons.Outlined.FilterList,
                                     contentDescription = "Filter items by category",
-                                    tint = if (isCategoryPillsVisible || state.selectedRateCategory != "ALL")
-                                        Color(0xFF10B981)
+                                    tint = if (isFilterActive)
+                                        controlsLedgerColors.creditStrong
                                     else
-                                        Color(0xFF64748B),
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "Filter",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isCategoryPillsVisible || state.selectedRateCategory != "ALL") Color(0xFF10B981) else Color(0xFF64748B)
+                                    color = if (isFilterActive) controlsLedgerColors.creditStrong else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -610,21 +602,21 @@ fun ItemRateListScreen(
 
                     // iOS-Style Continuous Segmented Category Track with Animated Sliding Pill & Edge Fade-out Gradient Mask
                     AnimatedVisibility(
-                        visible = isCategoryPillsVisible && isHeaderVisible,
+                        visible = isCategoryPillsVisible,
                         enter = expandVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(animationSpec = tween(200)),
                         exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(animationSpec = tween(180))
                     ) {
-                        val haptic = LocalHapticFeedback.current
                         val isDark = isAppInDarkTheme()
-                        val edgeFadeColor = if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9)
+                        val trackLedgerColors = LocalLedgerColors.current
+                        val edgeFadeColor = MaterialTheme.colorScheme.surfaceVariant
 
                         Column {
                             Spacer(modifier = Modifier.height(8.dp))
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9),
-                                border = BorderStroke(1.dp, if (isDark) DarkBorder else Color(0xFFCBD5E1)),
-                                shadowElevation = 1.dp,
+                                shape = AppShapes.XLarge,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = restingCardBorder(isDark),
+                                shadowElevation = CardElevations.Resting,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(44.dp)
@@ -655,22 +647,20 @@ fun ItemRateListScreen(
                                                         scaleX = pillScale
                                                         scaleY = pillScale
                                                     }
-                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .clip(AppShapes.Large)
                                                     .then(
                                                         if (isSelected) {
-                                                            Modifier
-                                                                .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color(0xFF10B981).copy(alpha = 0.40f))
-                                                                .background(
-                                                                    brush = EmeraldGradient,
-                                                                    shape = RoundedCornerShape(16.dp)
-                                                                )
+                                                            Modifier.background(
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                shape = AppShapes.Large
+                                                            )
                                                         } else {
                                                             Modifier.background(Color.Transparent)
                                                         }
                                                     )
                                                     .combinedClickable(
                                                         onClick = {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            AppHaptics.light(view)
                                                             viewModel.setRateCategoryFilter(cat)
                                                             coroutineScope.launch {
                                                                 categoryRowState.animateScrollToItem((index - 1).coerceAtLeast(0))
@@ -678,7 +668,7 @@ fun ItemRateListScreen(
                                                         },
                                                         onLongClick = {
                                                             if (cat != "ALL") {
-                                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                AppHaptics.medium(view)
                                                                 categoryToEdit = cat
                                                             }
                                                         }
@@ -692,7 +682,7 @@ fun ItemRateListScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
                                                     val catIcon = if (cat == "ALL") {
-                                                        Icons.Default.Apps
+                                                        Icons.Outlined.Apps
                                                     } else {
                                                         val catItem = VectorIconRegistry.findByKey(state.categoryIconMap[cat])
                                                             ?: VectorIconRegistry.inferIconForCategory(cat)
@@ -700,16 +690,16 @@ fun ItemRateListScreen(
                                                     }
 
                                                     Icon(
-                                                        imageVector = if (isSelected) Icons.Default.Check else catIcon,
+                                                        imageVector = if (isSelected) Icons.Filled.Check else catIcon,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(15.dp),
-                                                        tint = if (isSelected) Color.White else Color(0xFF64748B)
+                                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                     Text(
                                                         text = if (cat == "ALL") AppStrings.all(state.selectedLanguage) else cat,
                                                         style = MaterialTheme.typography.bodySmall.copy(
-                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                                         )
                                                     )
                                                 }
@@ -723,11 +713,10 @@ fun ItemRateListScreen(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(if (isDark) DarkSurface else Color.White)
-                                                    .border(1.dp, if (isDark) DarkBorder else Color(0xFFCBD5E1), RoundedCornerShape(16.dp))
+                                                    .clip(AppShapes.Large)
+                                                    .background(MaterialTheme.colorScheme.surface)
+                                                    .border(0.5.dp, restingCardBorderColor(isDark), AppShapes.Large)
                                                     .clickable {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         showAddCategoryDialog = true
                                                     }
                                                     .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -739,16 +728,16 @@ fun ItemRateListScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
                                                     Icon(
-                                                        Icons.Default.Add,
+                                                        Icons.Outlined.Add,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(14.dp),
-                                                        tint = Color(0xFF10B981)
+                                                        tint = trackLedgerColors.creditStrong
                                                     )
                                                     Text(
                                                         text = "Add",
                                                         style = MaterialTheme.typography.bodySmall.copy(
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color(0xFF10B981)
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = trackLedgerColors.creditStrong
                                                         )
                                                     )
                                                 }
@@ -792,7 +781,7 @@ fun ItemRateListScreen(
 
             // Universal Fixed Table Header (ITEM NAME | BUY | SELL)
             Surface(
-                color = MaterialTheme.colorScheme.surface,
+                color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -807,11 +796,10 @@ fun ItemRateListScreen(
                     Text(
                         text = "ITEM NAME",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
+                            fontSize = 11.sp
+                        ).tabularNumbers(),
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF8E8E93),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.sp,
                         modifier = Modifier.weight(1.5f)
                     )
@@ -819,12 +807,11 @@ fun ItemRateListScreen(
                     Text(
                         text = "BUY",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
+                            fontSize = 11.sp
+                        ).tabularNumbers(),
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.End,
-                        color = Color(0xFF8E8E93),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.sp,
                         modifier = Modifier.weight(0.85f)
                     )
@@ -832,67 +819,101 @@ fun ItemRateListScreen(
                     Text(
                         text = "SELL",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
+                            fontSize = 11.sp
+                        ).tabularNumbers(),
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.End,
-                        color = Color(0xFF8E8E93),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.sp,
                         modifier = Modifier.weight(1.0f)
                     )
                 }
             }
 
-            HorizontalDivider(
-                color = if (isAppInDarkTheme()) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),
-                thickness = 1.dp
+            HairlineDivider()
+        }
+    ) { topContentPadding ->
+            IOSPullToRefreshBox(
+                syncState = state.syncState,
+                isSignedIn = state.authUser != null,
+                onTriggerSync = { viewModel.triggerCloudSync() },
+                onShowStatusMessage = { msg -> viewModel.showUserMessage(msg) },
+                indicatorTopPadding = topContentPadding,
+                modifier = Modifier.fillMaxSize()
+            ) {
+            // List of Rate Items with smooth delayed skeleton, Crossfade, and calm empty states
+            val listReducedMotion = LocalReducedMotion.current
+            val showRateSkeleton = rememberDelayedSkeletonVisible(
+                isLoading = (state.syncState.status == SyncStatus.SYNCING || state.isCheckingAuth) &&
+                    state.rateItems.isEmpty() &&
+                    state.rateSearchQuery.isBlank()
             )
+            val rateContentPhase = when {
+                showRateSkeleton -> "skeleton"
+                state.rateItems.isEmpty() -> "empty"
+                else -> "list"
+            }
 
-            // List of Rate Items with smooth fluid animations and swipe-to-reveal
-            if (state.rateItems.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(pullToRevealConnection)
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatListBulleted,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.size(56.dp)
+            Crossfade(
+                targetState = rateContentPhase,
+                animationSpec = AppMotion.fadeInSpec(listReducedMotion, AppMotion.FADE_IN_MS),
+                label = "rate_items_list_crossfade",
+                modifier = Modifier.fillMaxSize()
+            ) { phase ->
+                when (phase) {
+                    "skeleton" -> {
+                        ItemRateSkeletonList(
+                            count = 8,
+                            modifier = Modifier.padding(top = topContentPadding)
                         )
-                        Text(
-                            text = if (state.rateSearchQuery.isNotBlank()) "No matching items." else "List is empty.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Button(
-                            onClick = {
-                                itemToEdit = null
-                                showAddEditSheet = true
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.White
-                            )
+                    }
+                    "empty" -> {
+                        val lang = state.selectedLanguage
+                        val hasQuery = state.rateSearchQuery.isNotBlank()
+                        val hasCategoryFilter = state.selectedRateCategory != "ALL"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = topContentPadding)
+                                .nestedScroll(pullToRevealConnection),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (state.rateSearchQuery.isNotBlank()) "Add '${state.rateSearchQuery}' as New Item" else "Add New Item")
+                            when {
+                                hasQuery -> PremiumEmptyState(
+                                    type = EmptyStateType.SEARCH,
+                                    title = AppStrings.noResultsForQuery(state.rateSearchQuery.trim(), lang),
+                                    subtitle = AppStrings.noResultsSubtitle(lang),
+                                    actionLabel = AppStrings.clearFilters(lang),
+                                    onActionClick = {
+                                        viewModel.setRateSearchQuery("")
+                                        if (hasCategoryFilter) viewModel.setRateCategoryFilter("ALL")
+                                    },
+                                    actionTestTag = "rate_items_clear_search_button"
+                                )
+                                hasCategoryFilter -> PremiumEmptyState(
+                                    type = EmptyStateType.FILTER,
+                                    title = AppStrings.noMatchesTitle(lang),
+                                    subtitle = AppStrings.noMatchesSubtitle(lang),
+                                    actionLabel = AppStrings.clearFilters(lang),
+                                    onActionClick = { viewModel.setRateCategoryFilter("ALL") },
+                                    actionTestTag = "rate_items_clear_filters_button"
+                                )
+                                else -> PremiumEmptyState(
+                                    type = EmptyStateType.ITEMS,
+                                    title = AppStrings.noItemsTitle(lang),
+                                    subtitle = AppStrings.noItemsSubtitle(lang),
+                                    actionLabel = AppStrings.addNewItemAction(lang),
+                                    onActionClick = {
+                                        itemToEdit = null
+                                        showAddEditSheet = true
+                                    },
+                                    actionTestTag = "rate_items_empty_add_button"
+                                )
+                            }
                         }
                     }
-                }
-            } else {
-                Box(modifier = Modifier.fillMaxSize()) {
+                    else -> {
+                        Box(modifier = Modifier.fillMaxSize()) {
                     val cartSnapshot = remember(cartItemsMap) {
                         if (cartItemsMap.isEmpty()) VariantCartSnapshot.Empty else VariantCartSnapshot(cartItemsMap)
                     }
@@ -925,7 +946,7 @@ fun ItemRateListScreen(
 
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = 0.dp, bottom = 145.dp),
+                        contentPadding = PaddingValues(top = topContentPadding, bottom = 145.dp),
                         verticalArrangement = Arrangement.Top,
                         modifier = Modifier
                             .fillMaxSize()
@@ -937,9 +958,9 @@ fun ItemRateListScreen(
                                 key = "pinned_items_section_card",
                                 contentType = "pinned_section"
                             ) {
-                                val cardBgColor = if (isDarkThemeActive) Color(0xFF10281E) else Color(0xFFEAF7EE)
-                                val cardBorderColor = if (isDarkThemeActive) Color(0xFF1F4D38) else Color(0xFFB7E4C7)
-                                val headerAccentColor = if (isDarkThemeActive) Color(0xFF34D399) else Color(0xFF15803D)
+                                val cardBgColor = MaterialTheme.colorScheme.primaryContainer
+                                val cardBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkThemeActive) 0.30f else 0.28f)
+                                val headerAccentColor = LocalLedgerColors.current.creditStrong
                                 val visiblePinnedItems = remember(
                                     pinnedMatchingItems,
                                     isPinnedSectionCollapsed,
@@ -955,16 +976,19 @@ fun ItemRateListScreen(
                                 val hiddenPinnedCount = (pinnedMatchingItems.size - 6).coerceAtLeast(0)
 
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
+                                    shape = AppShapes.Large,
                                     color = cardBgColor,
-                                    border = BorderStroke(1.dp, cardBorderColor),
-                                    shadowElevation = if (isDarkThemeActive) 2.dp else 1.dp,
+                                    border = BorderStroke(0.5.dp, cardBorderColor),
+                                    shadowElevation = CardElevations.Resting,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                         .animateItem(
                                             fadeInSpec = tween(220),
-                                            placementSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            ),
                                             fadeOutSpec = tween(180)
                                         )
                                         .animateContentSize(
@@ -989,7 +1013,6 @@ fun ItemRateListScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 modifier = Modifier.clickable {
                                                     if (!isPinnedReorderMode) {
-                                                        AppHaptics.performTap(view)
                                                         viewModel.setPinnedItemsCollapsed(!isPinnedSectionCollapsed)
                                                     }
                                                 }
@@ -1005,7 +1028,7 @@ fun ItemRateListScreen(
                                                 Text(
                                                     text = AppStrings.pinned(state.selectedLanguage),
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     color = headerAccentColor
                                                 )
                                                 Surface(
@@ -1014,8 +1037,8 @@ fun ItemRateListScreen(
                                                 ) {
                                                     Text(
                                                         text = "${pinnedMatchingItems.size}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                                        fontWeight = FontWeight.SemiBold,
                                                         color = headerAccentColor,
                                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                     )
@@ -1026,10 +1049,20 @@ fun ItemRateListScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                if (isPinnedReorderMode) {
+                                                AnimatedVisibility(
+                                                    visible = isPinnedReorderMode,
+                                                    enter = fadeIn(tween(180)) + scaleIn(
+                                                        initialScale = 0.88f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow
+                                                        )
+                                                    ),
+                                                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.88f)
+                                                ) {
                                                     Surface(
                                                         onClick = {
-                                                            AppHaptics.performTap(view)
+                                                            AppHaptics.light(view)
                                                             isPinnedReorderMode = false
                                                         },
                                                         shape = RoundedCornerShape(12.dp),
@@ -1039,7 +1072,7 @@ fun ItemRateListScreen(
                                                         Text(
                                                             text = AppStrings.done(state.selectedLanguage),
                                                             style = MaterialTheme.typography.labelMedium,
-                                                            fontWeight = FontWeight.Bold,
+                                                            fontWeight = FontWeight.SemiBold,
                                                             color = Color.White,
                                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                                         )
@@ -1049,7 +1082,6 @@ fun ItemRateListScreen(
                                                 Box {
                                                     IconButton(
                                                         onClick = {
-                                                            AppHaptics.performTap(view)
                                                             showPinnedHeaderMenu = true
                                                         },
                                                         modifier = Modifier
@@ -1084,7 +1116,7 @@ fun ItemRateListScreen(
                                                             },
                                                             onClick = {
                                                                 showPinnedHeaderMenu = false
-                                                                AppHaptics.performTap(view)
+                                                                AppHaptics.light(view)
                                                                 if (!isPinnedReorderMode && isPinnedSectionCollapsed) {
                                                                     viewModel.setPinnedItemsCollapsed(false)
                                                                 }
@@ -1130,7 +1162,6 @@ fun ItemRateListScreen(
                                                             },
                                                             onClick = {
                                                                 showPinnedHeaderMenu = false
-                                                                AppHaptics.performTap(view)
                                                                 if (!isPinnedSectionCollapsed) {
                                                                     isPinnedReorderMode = false
                                                                 }
@@ -1142,7 +1173,7 @@ fun ItemRateListScreen(
                                             }
                                         }
 
-                                        // Pinned Items List inside the rounded light green card
+                                        // Pinned Items List inside the rounded light green card with iOS-style spring motion
                                         AnimatedVisibility(
                                             visible = !isPinnedSectionCollapsed || isPinnedReorderMode,
                                             enter = expandVertically(
@@ -1150,7 +1181,7 @@ fun ItemRateListScreen(
                                                     dampingRatio = Spring.DampingRatioNoBouncy,
                                                     stiffness = Spring.StiffnessMediumLow
                                                 )
-                                            ) + fadeIn(tween(180)),
+                                            ) + fadeIn(tween(190)),
                                             exit = shrinkVertically(
                                                 animationSpec = spring(
                                                     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -1158,9 +1189,20 @@ fun ItemRateListScreen(
                                                 )
                                             ) + fadeOut(tween(150))
                                         ) {
+                                            val densityLocal = LocalDensity.current
+                                            val approxRowStepPx = remember(densityLocal) { with(densityLocal) { 46.dp.toPx() } }
+                                            var draggedPinnedId by remember { mutableStateOf<String?>(null) }
+                                            var draggedPinnedOffsetY by remember { mutableFloatStateOf(0f) }
+
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .animateContentSize(
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow
+                                                        )
+                                                    )
                                                     .padding(bottom = 6.dp)
                                             ) {
                                                 visiblePinnedItems.forEachIndexed { pIndex, item ->
@@ -1168,77 +1210,153 @@ fun ItemRateListScreen(
                                                         val isSelected = selectedItemIds.contains(item.id)
                                                         val itemCartQty = cartSnapshot.quantities[item.id]?.quantity ?: 0.0
                                                         val isLastVisible = pIndex == visiblePinnedItems.lastIndex && (hiddenPinnedCount == 0 || isPinnedReorderMode)
-                                                        RateItemCard(
-                                                            item = item,
-                                                            rowIndex = pIndex,
-                                                            currencySymbol = state.currencySymbol,
-                                                            isSelected = isSelected,
-                                                            isSelectionMode = isSelectionMode,
-                                                            isCompactView = isCompactView,
-                                                            isCounterMode = isCounterMode || cartSnapshot.quantities.isNotEmpty(),
-                                                            cartQuantity = itemCartQty,
-                                                            variantCartSnapshot = if (item.variants.isNotEmpty()) cartSnapshot else VariantCartSnapshot.Empty,
-                                                            onAdjustCartQty = onAdjustCartQtyStable,
-                                                            isPinned = true,
-                                                            isInPinnedSection = true,
-                                                            isReorderMode = isPinnedReorderMode,
-                                                            showBottomDivider = !isLastVisible,
-                                                            onTogglePin = {
-                                                                triggerUnpinWithUndo(listOf(item.id))
-                                                            },
-                                                            onMoveReorder = { delta ->
-                                                                val fullOrder = state.pinnedRateItemIds.toMutableList()
-                                                                val currentFullIdx = fullOrder.indexOf(item.id)
-                                                                if (currentFullIdx != -1) {
-                                                                    // Find target item in visiblePinnedItems so filtered reorder works naturally too
-                                                                    val targetVisibleIdx = (pIndex + delta).coerceIn(0, visiblePinnedItems.lastIndex)
-                                                                    if (targetVisibleIdx != pIndex) {
-                                                                        val targetItemId = visiblePinnedItems[targetVisibleIdx].id
-                                                                        val targetFullIdx = fullOrder.indexOf(targetItemId)
-                                                                        if (targetFullIdx != -1) {
-                                                                            val moved = fullOrder.removeAt(currentFullIdx)
-                                                                            fullOrder.add(targetFullIdx, moved)
-                                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                            viewModel.setPinnedRateItemsOrder(fullOrder)
-                                                                        }
+                                                        val isDraggingThis = draggedPinnedId == item.id
+
+                                                        // Smooth iOS-style spring placement animation when pinned order shifts
+                                                        var previousIndex by remember(item.id) { mutableIntStateOf(pIndex) }
+                                                        val placementOffsetY = remember(item.id) { Animatable(0f) }
+                                                        LaunchedEffect(pIndex) {
+                                                            val indexDelta = previousIndex - pIndex
+                                                            previousIndex = pIndex
+                                                            if (indexDelta != 0 && !isDraggingThis) {
+                                                                placementOffsetY.snapTo(indexDelta * approxRowStepPx)
+                                                                placementOffsetY.animateTo(
+                                                                    targetValue = 0f,
+                                                                    animationSpec = spring(
+                                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                        stiffness = Spring.StiffnessMediumLow
+                                                                    )
+                                                                )
+                                                            }
+                                                        }
+
+                                                        val dragScale by animateFloatAsState(
+                                                            targetValue = if (isDraggingThis) 1.025f else 1.0f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                stiffness = Spring.StiffnessMedium
+                                                            ),
+                                                            label = "pinnedDragScale"
+                                                        )
+                                                        val dragElevation by animateDpAsState(
+                                                            targetValue = if (isDraggingThis) 8.dp else 0.dp,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                stiffness = Spring.StiffnessMedium
+                                                            ),
+                                                            label = "pinnedDragElevation"
+                                                        )
+
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .zIndex(if (isDraggingThis) 10f else 0f)
+                                                                .graphicsLayer {
+                                                                    scaleX = dragScale
+                                                                    scaleY = dragScale
+                                                                    translationY = if (isDraggingThis) {
+                                                                        draggedPinnedOffsetY.coerceIn(-approxRowStepPx * 0.65f, approxRowStepPx * 0.65f)
+                                                                    } else {
+                                                                        placementOffsetY.value
                                                                     }
                                                                 }
-                                                            },
-                                                            onToggleSelect = {
-                                                                selectedItemIds = if (isSelected) {
-                                                                    selectedItemIds - item.id
-                                                                } else {
-                                                                    selectedItemIds + item.id
-                                                                }
-                                                            },
-                                                            onLongClick = {
-                                                                if (!isSelectionMode && !isPinnedReorderMode) {
-                                                                    selectedItemIds = setOf(item.id)
-                                                                }
-                                                            },
-                                                            onEdit = {
-                                                                itemToEdit = item
-                                                                showAddEditSheet = true
-                                                            },
-                                                            onDelete = {
-                                                                viewModel.deleteRateItem(item)
-                                                            },
-                                                            onViewHistory = { targetVariantId ->
-                                                                historyItem = item
-                                                                selectedVariantIdForHistory = targetVariantId
-                                                            },
-                                                            onUpdateRateClick = { itemForRateUpdate = item }
-                                                        )
+                                                                .shadow(
+                                                                    elevation = dragElevation,
+                                                                    shape = RoundedCornerShape(12.dp),
+                                                                    clip = false
+                                                                )
+                                                        ) {
+                                                            RateItemCard(
+                                                                item = item,
+                                                                rowIndex = pIndex,
+                                                                currencySymbol = state.currencySymbol,
+                                                                isSelected = isSelected,
+                                                                isSelectionMode = isSelectionMode,
+                                                                isCompactView = isCompactView,
+                                                                isCounterMode = isCounterMode || cartSnapshot.quantities.isNotEmpty(),
+                                                                cartQuantity = itemCartQty,
+                                                                variantCartSnapshot = if (item.variants.isNotEmpty()) cartSnapshot else VariantCartSnapshot.Empty,
+                                                                onAdjustCartQty = onAdjustCartQtyStable,
+                                                                isPinned = true,
+                                                                isInPinnedSection = true,
+                                                                isReorderMode = isPinnedReorderMode,
+                                                                showBottomDivider = !isLastVisible && !isDraggingThis,
+                                                                onReorderDragStart = {
+                                                                    draggedPinnedId = item.id
+                                                                    draggedPinnedOffsetY = 0f
+                                                                    AppHaptics.medium(view)
+                                                                },
+                                                                onReorderDragDelta = { deltaY ->
+                                                                    draggedPinnedOffsetY += deltaY
+                                                                },
+                                                                onReorderDragEnd = {
+                                                                    if (draggedPinnedId == item.id) {
+                                                                        draggedPinnedId = null
+                                                                        draggedPinnedOffsetY = 0f
+                                                                        AppHaptics.medium(view)
+                                                                    }
+                                                                },
+                                                                onMoveReorder = { delta ->
+                                                                    val fullOrder = state.pinnedRateItemIds.toMutableList()
+                                                                    val currentFullIdx = fullOrder.indexOf(item.id)
+                                                                    if (currentFullIdx != -1) {
+                                                                        val targetVisibleIdx = (pIndex + delta).coerceIn(0, visiblePinnedItems.lastIndex)
+                                                                        if (targetVisibleIdx != pIndex) {
+                                                                            val targetItemId = visiblePinnedItems[targetVisibleIdx].id
+                                                                            val targetFullIdx = fullOrder.indexOf(targetItemId)
+                                                                            if (targetFullIdx != -1) {
+                                                                                val moved = fullOrder.removeAt(currentFullIdx)
+                                                                                fullOrder.add(targetFullIdx, moved)
+                                                                                draggedPinnedOffsetY = 0f
+                                                                                AppHaptics.selection(view)
+                                                                                viewModel.setPinnedRateItemsOrder(fullOrder)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                },
+                                                                onToggleSelect = {
+                                                                    selectedItemIds = if (isSelected) {
+                                                                        selectedItemIds - item.id
+                                                                    } else {
+                                                                        selectedItemIds + item.id
+                                                                    }
+                                                                },
+                                                                onLongClick = {
+                                                                    if (!isSelectionMode && !isPinnedReorderMode) {
+                                                                        selectedItemIds = setOf(item.id)
+                                                                    }
+                                                                },
+                                                                onEdit = {
+                                                                    itemToEdit = item
+                                                                    showAddEditSheet = true
+                                                                },
+                                                                onDelete = {
+                                                                    viewModel.deleteRateItem(item)
+                                                                },
+                                                                onViewHistory = { targetVariantId ->
+                                                                    historyItem = item
+                                                                    selectedVariantIdForHistory = targetVariantId
+                                                                },
+                                                                onUpdateRateClick = { itemForRateUpdate = item }
+                                                            )
+                                                        }
                                                     }
                                                 }
 
                                                 // Show more / Show less footer when >6 pinned items exist
                                                 if (hiddenPinnedCount > 0 && !isPinnedReorderMode) {
+                                                    val showMoreChevronRotation by animateFloatAsState(
+                                                        targetValue = if (isPinnedShowAllExpanded) 180f else 0f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow
+                                                        ),
+                                                        label = "pinnedShowMoreChevron"
+                                                    )
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .clickable {
-                                                                AppHaptics.performTap(view)
                                                                 isPinnedShowAllExpanded = !isPinnedShowAllExpanded
                                                             }
                                                             .padding(top = 6.dp, bottom = 2.dp)
@@ -1258,10 +1376,12 @@ fun ItemRateListScreen(
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
                                                         Icon(
-                                                            imageVector = if (isPinnedShowAllExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                            imageVector = Icons.Default.KeyboardArrowDown,
                                                             contentDescription = null,
                                                             tint = headerAccentColor,
-                                                            modifier = Modifier.size(16.dp)
+                                                            modifier = Modifier
+                                                                .size(16.dp)
+                                                                .graphicsLayer { rotationZ = showMoreChevronRotation }
                                                         )
                                                     }
                                                 }
@@ -1294,9 +1414,6 @@ fun ItemRateListScreen(
                                 isPinned = false,
                                 isInPinnedSection = false,
                                 isReorderMode = false,
-                                onTogglePin = {
-                                    triggerPinWithUndo(listOf(item.id))
-                                },
                                 onToggleSelect = {
                                     selectedItemIds = if (isSelected) {
                                         selectedItemIds - item.id
@@ -1322,9 +1439,9 @@ fun ItemRateListScreen(
                                 },
                                 onUpdateRateClick = { itemForRateUpdate = item },
                                 modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(220),
-                                    placementSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                                    fadeOutSpec = tween(180)
+                                    fadeInSpec = AppMotion.fadeInSpec(listReducedMotion),
+                                    placementSpec = AppMotion.standardIntOffsetSpec(listReducedMotion),
+                                    fadeOutSpec = AppMotion.fadeOutSpec(listReducedMotion)
                                 )
                             )
                         }
@@ -1354,8 +1471,14 @@ fun ItemRateListScreen(
                     // Cart in Select Mode or Quick-Bill Counter Mode Floating Bottom Bar
                     androidx.compose.animation.AnimatedVisibility(
                         visible = hasActiveCart,
-                        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                        enter = slideInVertically(
+                            initialOffsetY = { it },
+                            animationSpec = AppMotion.navigationIntOffsetSpec(listReducedMotion)
+                        ) + fadeIn(animationSpec = AppMotion.fadeInSpec(listReducedMotion)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it },
+                            animationSpec = AppMotion.navigationIntOffsetSpec(listReducedMotion)
+                        ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(listReducedMotion)),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .zIndex(100f)
@@ -1394,13 +1517,18 @@ fun ItemRateListScreen(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp),
-                            shadowElevation = 8.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            shape = AppShapes.XLarge,
+                            color = if (isDarkThemeActive) DarkSurfaceVariant else MaterialTheme.colorScheme.surface,
+                            shadowElevation = CardElevations.Resting,
+                            border = restingCardBorder(isDarkThemeActive),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(58.dp)
+                                .softCardShadow(
+                                    isDark = isDarkThemeActive,
+                                    shape = AppShapes.XLarge,
+                                    elevation = CardElevations.Floating
+                                )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1432,13 +1560,13 @@ fun ItemRateListScreen(
                                     Column {
                                         Text(
                                             text = "${combinedInvoiceItems.size} items ($totalUnitsCount qty)",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
                                             text = Money(totalSellPaise).format(state.currencySymbol),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
@@ -1473,7 +1601,7 @@ fun ItemRateListScreen(
                                             cartItemsMap = emptyMap()
                                             selectedItemIds = emptySet()
                                         },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = AppShapes.Large,
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = MaterialTheme.colorScheme.primary,
                                             contentColor = Color.White
@@ -1497,16 +1625,22 @@ fun ItemRateListScreen(
                         }
                     }
 
-                    // Pin / Unpin Bottom Message with Undo Button (Unified Toast Design)
+                    // Pin / Unpin Bottom Message with Undo Button (iOS Spring Motion)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = pinUndoBanner != null,
                         enter = slideInVertically(
                             initialOffsetY = { it / 2 },
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         ) + fadeIn(tween(180)),
                         exit = slideOutVertically(
                             targetOffsetY = { it / 2 },
-                            animationSpec = tween(160)
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
                         ) + fadeOut(tween(150)),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -1527,36 +1661,30 @@ fun ItemRateListScreen(
                                     viewModel.setPinnedRateItemsOrder(currentBanner.previousPinnedIds)
                                     pinUndoBanner = null
                                 },
-                                leadingIcon = Icons.Default.PushPin,
+                                leadingIcon = Icons.Outlined.PushPin,
                                 modifier = Modifier.testTag("pin_undo_snackbar")
                             )
+                        }
+                    }
                         }
                     }
                 }
             }
         }
+    }
 
-    // Mass Delete Confirm Dialog
+    // Mass Delete Confirm Sheet
     if (showConfirmMassDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showConfirmMassDeleteDialog = false },
-            title = { Text("Delete Items?") },
-            text = { Text("Delete ${selectedItemIds.size} selected items?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteRateItems(selectedItemIds)
-                        selectedItemIds = emptySet()
-                        showConfirmMassDeleteDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DebitRed, contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary)
-                ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
-                }
+        ConfirmActionSheet(
+            title = "Delete Items?",
+            message = "Delete ${selectedItemIds.size} selected item(s) from your rate list?",
+            confirmLabel = "Delete",
+            onConfirm = {
+                viewModel.deleteRateItems(selectedItemIds)
+                selectedItemIds = emptySet()
+                showConfirmMassDeleteDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showConfirmMassDeleteDialog = false }) { Text("Cancel") }
-            }
+            onDismiss = { showConfirmMassDeleteDialog = false }
         )
     }
 
@@ -1657,7 +1785,16 @@ fun ItemRateListScreen(
                 val existingHistory = parsePriceHistory(target.priceHistoryJson).toMutableList()
                 val lastPoint = existingHistory.firstOrNull()
                 if (lastPoint == null || Math.abs(now - lastPoint.date) > 3000 || lastPoint.buyRate != newBuyRate || lastPoint.sellPriceStr != newSellPriceStr) {
-                    existingHistory.add(0, PricePoint(date = now, buyRate = newBuyRate, sellPrice = sellNum, sellPriceStr = newSellPriceStr))
+                    existingHistory.add(
+                        0,
+                        PricePoint(
+                            date = now,
+                            buyRate = newBuyRate,
+                            sellPrice = sellNum,
+                            sellPriceStr = newSellPriceStr,
+                            qty = target.qty.takeIf { it > 0.0 }
+                        )
+                    )
                 }
                 val dedupedHistory = existingHistory.distinctBy { (it.date / 1000) to (it.sellPriceStr.ifBlank { it.sellPrice.toString() }) }
 
@@ -1768,9 +1905,10 @@ fun IOSSelectionCheckmark(
     accentColor: Color = StatusEmerald
 ) {
     val isDark = isAppInDarkTheme()
-    val scale by animateFloatAsState(
+    val reducedMotion = com.example.ui.components.LocalReducedMotion.current
+    val scaleState = animateFloatAsState(
         targetValue = if (isSelected) 1.0f else 0.95f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.example.ui.components.AppMotion.standardSpec(reducedMotion),
         label = "checkmarkScale"
     )
 
@@ -1778,27 +1916,34 @@ fun IOSSelectionCheckmark(
         modifier = modifier
             .size(22.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(CircleShape)
             .background(if (isSelected) accentColor else Color.Transparent)
             .border(
                 width = if (isSelected) 0.dp else 1.5.dp,
-                color = if (isSelected) Color.Transparent else if (isDark) Color(0xFF636366) else Color(0xFFC7C7CC),
+                color = if (isSelected) Color.Transparent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
     ) {
         AnimatedVisibility(
             visible = isSelected,
-            enter = fadeIn(tween(120)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)),
-            exit = fadeOut(tween(90)) + scaleOut(tween(90))
+            enter = fadeIn(com.example.ui.components.AppMotion.fadeInSpec(reducedMotion, 150)) + scaleIn(
+                initialScale = 0.85f,
+                animationSpec = com.example.ui.components.AppMotion.standardSpec(reducedMotion)
+            ),
+            exit = fadeOut(com.example.ui.components.AppMotion.fadeOutSpec(reducedMotion, 150)) + scaleOut(
+                targetScale = 0.85f,
+                animationSpec = com.example.ui.components.AppMotion.standardSpec(reducedMotion)
+            )
         ) {
             Icon(
-                imageVector = Icons.Default.Check,
+                imageVector = Icons.Outlined.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(13.dp)
             )
         }
@@ -1812,32 +1957,32 @@ private fun QuickCartStepperPill(
     onDecrement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
-    val isDark = isAppInDarkTheme()
+    val view = LocalView.current
+    val ledgerColors = LocalLedgerColors.current
     if (quantity <= 0.0) {
         Surface(
             onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                AppHaptics.selection(view)
                 onIncrement()
             },
             shape = CircleShape,
-            color = StatusEmerald.copy(alpha = if (isDark) 0.22f else 0.12f),
-            border = BorderStroke(1.dp, StatusEmerald.copy(alpha = 0.45f)),
+            color = ledgerColors.creditContainer,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
             modifier = modifier.size(26.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Default.Add,
+                    imageVector = Icons.Outlined.Add,
                     contentDescription = "Add to Cart",
-                    tint = StatusEmerald,
+                    tint = ledgerColors.creditStrong,
                     modifier = Modifier.size(15.dp)
                 )
             }
         }
     } else {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = StatusEmerald,
+            shape = AppShapes.Pill,
+            color = MaterialTheme.colorScheme.primary,
             modifier = modifier.height(26.dp)
         ) {
             Row(
@@ -1850,23 +1995,22 @@ private fun QuickCartStepperPill(
                         .size(20.dp)
                         .clip(CircleShape)
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            AppHaptics.selection(view)
                             onDecrement()
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Remove,
+                        imageVector = Icons.Outlined.Remove,
                         contentDescription = "Decrease quantity",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(13.dp)
                     )
                 }
                 Text(
                     text = if (quantity % 1.0 == 0.0) quantity.toInt().toString() else String.format(java.util.Locale.US, "%.1f", quantity),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    style = AmountTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
                 Box(
@@ -1874,15 +2018,15 @@ private fun QuickCartStepperPill(
                         .size(20.dp)
                         .clip(CircleShape)
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            AppHaptics.selection(view)
                             onIncrement()
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = Icons.Outlined.Add,
                         contentDescription = "Increase quantity",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -1917,7 +2061,9 @@ fun RateItemCard(
     isInPinnedSection: Boolean = false,
     isReorderMode: Boolean = false,
     showBottomDivider: Boolean = true,
-    onTogglePin: () -> Unit = {},
+    onReorderDragStart: () -> Unit = {},
+    onReorderDragDelta: (Float) -> Unit = {},
+    onReorderDragEnd: () -> Unit = {},
     onMoveReorder: (deltaIndex: Int) -> Unit = {},
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
@@ -1927,32 +2073,34 @@ fun RateItemCard(
     onUpdateRateClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val isDark = isAppInDarkTheme()
     var isExpanded by rememberSaveable(item.id) { mutableStateOf(false) }
     var offsetX by remember(item.id) { mutableFloatStateOf(0f) }
-    var crossedFullRightThreshold by remember(item.id) { mutableStateOf(false) }
     var reorderDragAccumulator by remember(item.id) { mutableFloatStateOf(0f) }
 
+    val reducedMotion = com.example.ui.components.LocalReducedMotion.current
+    val rowInteractionSource = remember(item.id) { MutableInteractionSource() }
     val animatedOffsetX by animateFloatAsState(
         targetValue = offsetX,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.example.ui.components.AppMotion.standardSpec(reducedMotion),
         label = "rateSwipeOffset"
     )
 
     val density = LocalDensity.current
-    val minSwipePx = remember(density) { with(density) { 52.dp.toPx() } }
-    val maxRightSwipePx = remember(density) { with(density) { 145.dp.toPx() } }
-    val fullRightPinThresholdPx = remember(density) { with(density) { 118.dp.toPx() } }
-    val openRightSwipePx = remember(density) { with(density) { 102.dp.toPx() } }
+    val minLeftSwipePx = remember(density) { with(density) { 52.dp.toPx() } }
+    val editSwipeTriggerPx = remember(density) { with(density) { 74.dp.toPx() } }
+    val maxRightSwipePx = remember(density) { with(density) { 96.dp.toPx() } }
     val maxLeftSwipePx = remember(density) { with(density) { 100.dp.toPx() } }
     val openLeftSwipePx = remember(density) { with(density) { -80.dp.toPx() } }
     val reorderRowStepPx = remember(density) { with(density) { 46.dp.toPx() } }
+    val currentOnEdit by rememberUpdatedState(onEdit)
 
+    val ledgerColors = LocalLedgerColors.current
     val stripeBg = when {
-        isInPinnedSection -> if (isDark) Color(0xFF10281E) else Color(0xFFEAF7EE)
-        isCompactView && rowIndex % 2 == 1 -> if (isDark) Color(0xFF202024) else Color(0xFFF8FAFC)
-        else -> if (isDark) DarkSurface else SurfaceLight
+        isInPinnedSection -> MaterialTheme.colorScheme.primaryContainer
+        isCompactView && rowIndex % 2 == 1 -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.surface
     }
 
     val hasVariants = item.variants.isNotEmpty()
@@ -1962,14 +2110,15 @@ fun RateItemCard(
             .fillMaxWidth()
             .background(
                 if (isInPinnedSection) {
-                    if (isDark) Color(0xFF0C1E16) else Color(0xFFDDF2E4)
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    if (isDark) Color(0xFF1C1C1E) else Color.White
+                    MaterialTheme.colorScheme.surface
                 }
             )
     ) {
-        // Swipe actions background (only composed when user actively swipes the row)
+        // Swipe actions background (left-to-right = auto-edit indicator; right-to-left = delete)
         if (!isSelectionMode && !isReorderMode && (offsetX != 0f || animatedOffsetX != 0f)) {
+            val editProgress = (animatedOffsetX / editSwipeTriggerPx).coerceIn(0f, 1f)
             Row(
                 modifier = Modifier
                     .matchParentSize()
@@ -1977,71 +2126,36 @@ fun RateItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (offsetX > 0 || animatedOffsetX > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Swipe Right Action 1: Pin / Unpin (iOS Messages style)
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (crossedFullRightThreshold) StatusEmerald else StatusEmerald.copy(alpha = 0.2f)
-                                )
-                                .clickable {
-                                    offsetX = 0f
-                                    crossedFullRightThreshold = false
-                                    onTogglePin()
-                                }
-                                .testTag("swipe_pin_button_${item.id}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isPinned) Icons.Outlined.PushPin else Icons.Default.PushPin,
-                                contentDescription = if (isPinned) "Unpin item" else "Pin item",
-                                tint = if (crossedFullRightThreshold) Color.White else StatusEmerald,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { rotationZ = if (isPinned) 0f else 35f }
-                            )
-                        }
-
-                        // Swipe Right Action 2: Edit item
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF007AFF).copy(alpha = 0.15f))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    offsetX = 0f
-                                    crossedFullRightThreshold = false
-                                    onEdit()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Edit item",
-                                tint = Color(0xFF007AFF),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(84.dp))
-                }
-
-                if (offsetX < 0 || animatedOffsetX < 0) {
+                if (offsetX > 0f || animatedOffsetX > 0f) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFFF3B30).copy(alpha = 0.15f))
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f + 0.86f * editProgress)
+                            )
+                            .testTag("swipe_edit_indicator_${item.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit item",
+                            tint = if (editProgress > 0.65f) MaterialTheme.colorScheme.onPrimary else ledgerColors.creditStrong,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(38.dp))
+                }
+
+                if (offsetX < 0f || animatedOffsetX < 0f) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(ledgerColors.debitContainer)
                             .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                AppHaptics.medium(view)
                                 offsetX = 0f
                                 onDelete()
                             },
@@ -2050,7 +2164,7 @@ fun RateItemCard(
                         Icon(
                             imageVector = Icons.Outlined.Delete,
                             contentDescription = "Delete item",
-                            tint = Color(0xFFFF3B30),
+                            tint = ledgerColors.debitStrong,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -2064,64 +2178,107 @@ fun RateItemCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
+                .graphicsLayer { translationX = animatedOffsetX }
+                .then(
+                    if (!isInPinnedSection) {
+                        Modifier.cardPressScale(
+                            interactionSource = rowInteractionSource,
+                            enabled = !isReorderMode
+                        )
+                    } else Modifier
+                )
                 .background(
                     if (isSelected || cartQuantity > 0.0) {
-                        if (isDark) StatusEmeraldDarkBg else StatusEmeraldLight
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
                         stripeBg
                     }
                 )
-                .pointerInput(isSelectionMode, isReorderMode, isPinned) {
+                .pointerInput(isSelectionMode, isReorderMode, item.id) {
                     if (!isSelectionMode && !isReorderMode) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                when {
-                                    offsetX >= fullRightPinThresholdPx -> {
-                                        offsetX = 0f
-                                        crossedFullRightThreshold = false
-                                        onTogglePin()
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var lockedHorizontal = false
+                            var editTriggered = false
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+
+                                if (!change.pressed) {
+                                    if (lockedHorizontal && !editTriggered) {
+                                        offsetX = when {
+                                            offsetX >= editSwipeTriggerPx -> {
+                                                AppHaptics.medium(view)
+                                                currentOnEdit()
+                                                0f
+                                            }
+                                            offsetX < -minLeftSwipePx -> {
+                                                AppHaptics.medium(view)
+                                                openLeftSwipePx
+                                            }
+                                            else -> 0f
+                                        }
                                     }
-                                    offsetX < -minSwipePx -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        offsetX = openLeftSwipePx
+                                    break
+                                }
+
+                                val delta = change.positionChange()
+                                if (!lockedHorizontal) {
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+                                    val absDx = kotlin.math.abs(totalDx)
+                                    val absDy = kotlin.math.abs(totalDy)
+                                    if (absDy > touchSlop && absDy * 1.6f >= absDx) {
+                                        // Clearly vertical scroll — yield immediately so list scrolls at 60fps
+                                        break
                                     }
-                                    offsetX > minSwipePx -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        offsetX = openRightSwipePx
+                                    if (absDx > touchSlop * 1.15f && absDx > absDy * 1.6f) {
+                                        lockedHorizontal = true
+                                        change.consume()
+                                        val next = (offsetX + totalDx).coerceIn(-maxLeftSwipePx, maxRightSwipePx)
+                                        if (next >= editSwipeTriggerPx && !editTriggered) {
+                                            editTriggered = true
+                                            AppHaptics.medium(view)
+                                            offsetX = 0f
+                                            currentOnEdit()
+                                        } else {
+                                            offsetX = next
+                                        }
                                     }
-                                    else -> {
-                                        offsetX = 0f
-                                        crossedFullRightThreshold = false
+                                } else {
+                                    change.consume()
+                                    if (!editTriggered) {
+                                        val next = (offsetX + delta.x).coerceIn(-maxLeftSwipePx, maxRightSwipePx)
+                                        if (next >= editSwipeTriggerPx) {
+                                            editTriggered = true
+                                            AppHaptics.medium(view)
+                                            offsetX = 0f
+                                            currentOnEdit()
+                                        } else {
+                                            offsetX = next
+                                        }
                                     }
                                 }
-                            },
-                            onDragCancel = {
-                                offsetX = 0f
-                                crossedFullRightThreshold = false
-                            },
-                            onHorizontalDrag = { _, dragAmount ->
-                                val newOffset = (offsetX + dragAmount).coerceIn(-maxLeftSwipePx, maxRightSwipePx)
-                                if (newOffset >= fullRightPinThresholdPx && !crossedFullRightThreshold) {
-                                    crossedFullRightThreshold = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                } else if (newOffset < fullRightPinThresholdPx && crossedFullRightThreshold) {
-                                    crossedFullRightThreshold = false
-                                }
-                                offsetX = newOffset
                             }
-                        )
+                        }
                     }
                 }
                 .combinedClickable(
+                    interactionSource = rowInteractionSource,
+                    indication = null,
                     onClick = {
                         if (offsetX != 0f) {
                             offsetX = 0f
-                            crossedFullRightThreshold = false
                         } else if (isReorderMode) {
                             // No-op during reorder mode
                         } else if (isSelectionMode) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            AppHaptics.selection(view)
                             onToggleSelect()
                         } else if (hasVariants) {
                             isExpanded = !isExpanded
@@ -2131,7 +2288,7 @@ fun RateItemCard(
                     },
                     onLongClick = {
                         if (!isReorderMode) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            AppHaptics.medium(view)
                             onLongClick()
                         }
                     }
@@ -2154,17 +2311,24 @@ fun RateItemCard(
                         Box(
                             modifier = Modifier
                                 .padding(end = 10.dp)
-                                .size(28.dp)
+                                .size(32.dp)
                                 .pointerInput(item.id) {
                                     detectVerticalDragGestures(
                                         onDragStart = {
                                             reorderDragAccumulator = 0f
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onReorderDragStart()
                                         },
-                                        onDragEnd = { reorderDragAccumulator = 0f },
-                                        onDragCancel = { reorderDragAccumulator = 0f },
+                                        onDragEnd = {
+                                            reorderDragAccumulator = 0f
+                                            onReorderDragEnd()
+                                        },
+                                        onDragCancel = {
+                                            reorderDragAccumulator = 0f
+                                            onReorderDragEnd()
+                                        },
                                         onVerticalDrag = { change, dragAmount ->
                                             change.consume()
+                                            onReorderDragDelta(dragAmount)
                                             reorderDragAccumulator += dragAmount
                                             if (reorderDragAccumulator >= reorderRowStepPx) {
                                                 reorderDragAccumulator -= reorderRowStepPx
@@ -2182,7 +2346,7 @@ fun RateItemCard(
                             Icon(
                                 imageVector = Icons.Default.DragHandle,
                                 contentDescription = "Drag to reorder",
-                                tint = if (isDark) Color(0xFF34D399) else Color(0xFF15803D),
+                                tint = ledgerColors.creditStrong,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -2190,7 +2354,7 @@ fun RateItemCard(
                         // Left Selection Accent Checkbox
                         IOSSelectionCheckmark(
                             isSelected = isSelected,
-                            accentColor = StatusEmerald,
+                            accentColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 12.dp)
                         )
                     }
@@ -2207,7 +2371,7 @@ fun RateItemCard(
                                 fontSize = if (isCompactView) 13.5.sp else 15.sp
                             ),
                             fontWeight = FontWeight.Medium,
-                            color = if (isDark) Color.White else Color(0xFF1C1C1E),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2215,7 +2379,7 @@ fun RateItemCard(
                             Text(
                                 text = item.category.take(8),
                                 fontSize = 9.sp,
-                                color = Color(0xFF8E8E93),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
@@ -2229,13 +2393,14 @@ fun RateItemCard(
                         Text(
                             text = formattedBuyRate,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = if (isCompactView) 12.sp else 13.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
+                                fontSize = if (isCompactView) 12.sp else 13.sp
+                            ).tabularNumbers(),
                             fontWeight = FontWeight.Normal,
                             textAlign = TextAlign.End,
-                            color = Color(0xFF8E8E93),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(0.85f)
                         )
 
@@ -2254,13 +2419,13 @@ fun RateItemCard(
                             Text(
                                 text = displaySell,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = if (isCompactView) 13.5.sp else 15.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
+                                    fontSize = if (isCompactView) 13.5.sp else 15.sp
+                                ).tabularNumbers(),
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.End,
-                                color = if (hasSell) StatusEmerald else Color(0xFF8E8E93),
+                                color = if (hasSell) ledgerColors.creditStrong else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
 
@@ -2286,21 +2451,20 @@ fun RateItemCard(
                             if (isCompactView) {
                                 Text(
                                     text = item.getDisplaySellPrice(),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = StatusEmerald,
+                                    style = AmountTextStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                    color = ledgerColors.creditStrong,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(end = 6.dp)
                                 )
                             }
                             Surface(
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     isExpanded = !isExpanded
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA).copy(alpha = 0.6f),
+                                shape = AppShapes.Medium,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.testTag("variant_accordion_toggle_${item.id}")
                             ) {
                                 Row(
@@ -2309,15 +2473,14 @@ fun RateItemCard(
                                 ) {
                                     Text(
                                         text = "${item.variants.size} sizes",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color(0xFF8E8E93)
+                                        style = AmountTextStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        imageVector = Icons.Outlined.KeyboardArrowDown,
                                         contentDescription = if (isExpanded) "Collapse variants" else "Expand variants",
-                                        tint = Color(0xFF8E8E93),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier
                                             .size(16.dp)
                                             .graphicsLayer { rotationZ = if (isExpanded) 180f else 0f }
@@ -2335,9 +2498,9 @@ fun RateItemCard(
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, top = 1.dp, bottom = 6.dp)
                             .testTag("variant_accordion_table_${item.id}"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
-                        border = BorderStroke(1.dp, if (isDark) Color(0xFF38383A) else Color(0xFFE5E5EA))
+                        shape = AppShapes.Medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = restingCardBorder(isDark)
                     ) {
                         Column(
                             modifier = Modifier
@@ -2346,10 +2509,9 @@ fun RateItemCard(
                         ) {
                             item.variants.forEachIndexed { index, v ->
                                 if (index > 0) {
-                                    HorizontalDivider(
-                                        color = if (isDark) Color(0xFF38383A) else Color(0xFFE5E5EA),
-                                        thickness = 1.dp,
-                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    HairlineDivider(
+                                        startIndent = 12.dp,
+                                        endIndent = 12.dp
                                     )
                                 }
 
@@ -2376,7 +2538,7 @@ fun RateItemCard(
                                         text = v.label,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isDark) Color.White else Color(0xFF1C1C1E),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1.2f)
@@ -2384,21 +2546,24 @@ fun RateItemCard(
 
                                     Text(
                                         text = vBuyStr,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                         fontWeight = FontWeight.Normal,
                                         textAlign = TextAlign.End,
-                                        color = Color(0xFF8E8E93),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(0.95f)
                                     )
 
                                     Text(
                                         text = vSellStr,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.End,
-                                        color = if (vSellStr != "-") StatusEmerald else Color(0xFF8E8E93),
+                                        color = if (vSellStr != "-") ledgerColors.creditStrong else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(0.95f)
                                     )
@@ -2429,7 +2594,7 @@ fun RateItemCard(
                                             Icon(
                                                 imageVector = Icons.Outlined.Edit,
                                                 contentDescription = "Edit rate",
-                                                tint = Color(0xFF007AFF),
+                                                tint = ledgerColors.creditStrong,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         }
@@ -2441,7 +2606,7 @@ fun RateItemCard(
                                             Icon(
                                                 imageVector = Icons.Outlined.History,
                                                 contentDescription = "View history",
-                                                tint = StatusEmerald,
+                                                tint = ledgerColors.creditStrong,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         }
@@ -2454,17 +2619,14 @@ fun RateItemCard(
 
                 // Strict 1px Hairline Divider at bottom of each row
                 if (showBottomDivider) {
-                    HorizontalDivider(
+                    HairlineDivider(
                         color = if (isInPinnedSection) {
-                            if (isDark) Color(0xFF1F4D38).copy(alpha = 0.65f) else Color(0xFFB7E4C7).copy(alpha = 0.7f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                         } else {
-                            if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+                            hairlineDividerColor(isDark)
                         },
-                        thickness = 1.dp,
-                        modifier = Modifier.padding(
-                            start = if (isSelectionMode || isReorderMode) 48.dp else 14.dp,
-                            end = if (isInPinnedSection) 14.dp else 0.dp
-                        )
+                        startIndent = if (isSelectionMode || isReorderMode) 48.dp else 14.dp,
+                        endIndent = if (isInPinnedSection) 14.dp else 0.dp
                     )
                 }
             }
@@ -2505,12 +2667,13 @@ fun QuickUpdateRateDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = elevatedSurfaceColor(),
         title = {
             Column {
                 Text(
                     text = "New Rate Entry",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = item.name,
@@ -2526,7 +2689,7 @@ fun QuickUpdateRateDialog(
                     Text(
                         text = "Select Size / Variant to update:",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     LazyRow(
@@ -2540,11 +2703,11 @@ fun QuickUpdateRateDialog(
                         ) { v ->
                             val isSel = v.id == selectedVariantId
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Medium,
                                 color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                border = BorderStroke(0.5.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(AppShapes.Medium)
                                     .clickable {
                                         selectedVariantId = v.id
                                         buyRateStr = formatCleanDecimal(v.buyRate)
@@ -2553,8 +2716,10 @@ fun QuickUpdateRateDialog(
                             ) {
                                 Text(
                                     text = "${v.label} ($currencySymbol${v.getDisplaySellPrice()})",
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
                                     color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
@@ -2566,10 +2731,11 @@ fun QuickUpdateRateDialog(
                 OutlinedTextField(
                     value = buyRateStr,
                     onValueChange = { buyRateStr = it },
+                    textStyle = LocalTextStyle.current.tabularNumbers(),
                     label = { Text("New Buy Cost ($currencySymbol)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface)
                 )
@@ -2577,10 +2743,11 @@ fun QuickUpdateRateDialog(
                 OutlinedTextField(
                     value = sellPriceStr,
                     onValueChange = { sellPriceStr = it },
+                    textStyle = LocalTextStyle.current.tabularNumbers(),
                     label = { Text("New Selling Price ($currencySymbol)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface)
                 )
@@ -2603,12 +2770,12 @@ fun QuickUpdateRateDialog(
                         ) {
                             listOf(5, 10, 15, 20, 25).forEach { pct ->
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = AppShapes.Small,
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(AppShapes.Small)
                                         .clickable {
                                             val calcSell = unitBuyCost * (1.0 + pct / 100.0)
                                             sellPriceStr = formatCleanDecimal(calcSell)
@@ -2616,10 +2783,11 @@ fun QuickUpdateRateDialog(
                                 ) {
                                     Text(
                                         text = "+$pct%",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        style = AmountTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.primary,
                                         textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(vertical = 6.dp)
                                     )
                                 }
@@ -2648,7 +2816,7 @@ fun QuickUpdateRateDialog(
                     contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+                Text("Save", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
@@ -2735,7 +2903,7 @@ private fun ZenOutlinedTextField(
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        shape = RoundedCornerShape(16.dp),
+        shape = AppShapes.Large,
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -2802,7 +2970,7 @@ fun VerticalUnitWheelPicker(
     onUnitSelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val itemHeight = 22.dp
     val pickerHeight = 66.dp // Compact fixed-height wheel picker (~3 visible rows)
 
@@ -2831,7 +2999,7 @@ fun VerticalUnitWheelPicker(
     LaunchedEffect(settledIndex) {
         val newUnit = units.getOrNull(settledIndex)
         if (newUnit != null && newUnit != selectedUnit) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            AppHaptics.selection(view)
             onUnitSelected(newUnit)
         }
     }
@@ -2839,14 +3007,14 @@ fun VerticalUnitWheelPicker(
     Box(
         modifier = modifier
             .height(pickerHeight)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(AppShapes.Medium)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
             .border(
                 BorderStroke(
-                    1.dp,
+                    0.5.dp,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 ),
-                RoundedCornerShape(12.dp)
+                AppShapes.Medium
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -2857,7 +3025,7 @@ fun VerticalUnitWheelPicker(
                 .height(itemHeight + 2.dp)
                 .background(
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    RoundedCornerShape(8.dp)
+                    AppShapes.Small
                 )
         )
 
@@ -2883,7 +3051,7 @@ fun VerticalUnitWheelPicker(
                     Text(
                         text = u,
                         fontSize = if (isSelected) 13.sp else 10.sp,
-                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                     )
                 }
@@ -3039,12 +3207,12 @@ fun AddEditItemSheet(
     fun handleSave() {
         if (name.trim().isBlank() || isDuplicate) {
             showValidationErrors = true
-            AppHaptics.performError(view)
+            AppHaptics.error(view)
             return
         }
         if (isSubmitting) return
         isSubmitting = true
-        AppHaptics.performConfirm(view)
+        AppHaptics.success(view)
         focusManager.clearFocus()
         keyboardController?.hide()
 
@@ -3087,13 +3255,10 @@ fun AddEditItemSheet(
         onDismiss()
     }
 
-    ModalBottomSheet(
+    com.example.ui.components.LedgerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        scrimColor = Color.Black.copy(alpha = 0.5f)
+        containerColor = elevatedSurfaceColor()
     ) {
         Column(
             modifier = Modifier
@@ -3112,7 +3277,7 @@ fun AddEditItemSheet(
                 Text(
                     text = if (existingItem == null) "Add New Item" else "Edit Item",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 IconButton(
@@ -3122,7 +3287,7 @@ fun AddEditItemSheet(
                         .testTag("close_add_item")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Outlined.Close,
                         contentDescription = "Close",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.size(20.dp)
@@ -3137,7 +3302,7 @@ fun AddEditItemSheet(
                 Text(
                     text = "BASIC INFO",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 0.5.sp
                 )
@@ -3147,7 +3312,7 @@ fun AddEditItemSheet(
                     Text(
                         text = "Item Name *",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (showValidationErrors && name.isBlank()) DebitRed else MaterialTheme.colorScheme.onSurface
                     )
                     OutlinedTextField(
@@ -3158,7 +3323,7 @@ fun AddEditItemSheet(
                         },
                         placeholder = { Text("e.g., Basmati Rice, Toor Dal, Sugar", style = MaterialTheme.typography.bodyMedium) },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(onNext = { sellPriceFocusRequester.requestFocus() }),
                         isError = (showValidationErrors && name.isBlank()) || isDuplicate,
@@ -3189,7 +3354,7 @@ fun AddEditItemSheet(
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ErrorOutline,
+                                imageVector = Icons.Outlined.ErrorOutline,
                                 contentDescription = null,
                                 tint = DebitRed,
                                 modifier = Modifier.size(14.dp)
@@ -3198,7 +3363,7 @@ fun AddEditItemSheet(
                                 text = "Item already exists in $category",
                                 color = DebitRed,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -3214,13 +3379,13 @@ fun AddEditItemSheet(
                         Text(
                             text = "Category",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = category,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -3236,14 +3401,14 @@ fun AddEditItemSheet(
                         ) { cat ->
                             val isSelected = cat == category
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 border = BorderStroke(
-                                    1.dp,
+                                    0.5.dp,
                                     if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 ),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(AppShapes.Medium)
                                     .clickable {
                                         val prevDefault = inferDefaultUnit(category)
                                         category = cat
@@ -3255,7 +3420,7 @@ fun AddEditItemSheet(
                                 Text(
                                     text = cat,
                                     fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
@@ -3267,17 +3432,17 @@ fun AddEditItemSheet(
                             contentType = "pick_vector_icon_btn"
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(AppShapes.Medium)
                                     .clickable { showCategoryIconPicker = true }
                             ) {
                                 Text(
                                     text = "+ New",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
@@ -3288,15 +3453,15 @@ fun AddEditItemSheet(
 
                 // 3. MULTIPLE SIZES / VARIANTS OPT-IN TICKMARK
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
                     border = BorderStroke(
-                        1.dp,
+                        0.5.dp,
                         if (hasMultipleVariants) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(AppShapes.Medium)
                         .clickable {
                             hasMultipleVariants = !hasMultipleVariants
                             if (hasMultipleVariants && variants.isEmpty()) {
@@ -3350,7 +3515,7 @@ fun AddEditItemSheet(
                             Text(
                                 text = "This item has multiple sizes/variants",
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
@@ -3363,10 +3528,7 @@ fun AddEditItemSheet(
                 }
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                thickness = 1.dp
-            )
+            HairlineDivider()
 
             // ============================================================
             // SECTION 2: PRICING & COST
@@ -3381,16 +3543,16 @@ fun AddEditItemSheet(
                         Text(
                             text = "PRICING & COST",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             letterSpacing = 0.5.sp
                         )
 
                         // Toggle between Standard Pricing and MRP & Discount % Calculator
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(2.dp),
@@ -3398,26 +3560,26 @@ fun AddEditItemSheet(
                             ) {
                                 Surface(
                                     onClick = { isDiscountMode = false },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = AppShapes.Small,
                                     color = if (!isDiscountMode) MaterialTheme.colorScheme.primary else Color.Transparent
                                 ) {
                                     Text(
                                         text = "Standard",
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = if (!isDiscountMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                                 Surface(
                                     onClick = { isDiscountMode = true },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = AppShapes.Small,
                                     color = if (isDiscountMode) MaterialTheme.colorScheme.primary else Color.Transparent
                                 ) {
                                     Text(
                                         text = "MRP % Mode",
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = if (isDiscountMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
@@ -3427,11 +3589,20 @@ fun AddEditItemSheet(
                     }
 
                     // Optional MRP & Discount % Calculator Card
-                    AnimatedVisibility(visible = isDiscountMode) {
+                    val mrpReducedMotion = LocalReducedMotion.current
+                    AnimatedVisibility(
+                        visible = isDiscountMode,
+                        enter = expandVertically(
+                            animationSpec = AppMotion.standardIntSizeSpec(mrpReducedMotion)
+                        ) + fadeIn(animationSpec = AppMotion.fadeInSpec(mrpReducedMotion)),
+                        exit = shrinkVertically(
+                            animationSpec = AppMotion.standardIntSizeSpec(mrpReducedMotion)
+                        ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(mrpReducedMotion))
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -3441,7 +3612,7 @@ fun AddEditItemSheet(
                                 Text(
                                     text = "MRP & Discount Calculator (Auto-fills Buy & Sell)",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Row(
@@ -3464,9 +3635,10 @@ fun AddEditItemSheet(
                                                 sellPriceStr = formatAutoCalc(calcSell)
                                             }
                                         },
+                                        textStyle = LocalTextStyle.current.tabularNumbers(),
                                         label = { Text("MRP ($currencySymbol)", fontSize = 11.sp) },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AppShapes.Medium,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -3483,9 +3655,10 @@ fun AddEditItemSheet(
                                                 totalBuyStr = formatAutoCalc(calcUnitBuy * q)
                                             }
                                         },
+                                        textStyle = LocalTextStyle.current.tabularNumbers(),
                                         label = { Text("Buy Disc %", fontSize = 11.sp) },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AppShapes.Medium,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -3500,9 +3673,10 @@ fun AddEditItemSheet(
                                                 sellPriceStr = formatAutoCalc(calcSell)
                                             }
                                         },
+                                        textStyle = LocalTextStyle.current.tabularNumbers(),
                                         label = { Text("Sell Disc %", fontSize = 11.sp) },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AppShapes.Medium,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -3525,7 +3699,7 @@ fun AddEditItemSheet(
                             Text(
                                 text = "Selling Price ($currencySymbol/$unit)",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -3537,16 +3711,17 @@ fun AddEditItemSheet(
                                     sellPriceStr = it.replace("₹", "").replace("$", "")
                                     if (showValidationErrors && it.isNotBlank()) showValidationErrors = false
                                 },
+                                textStyle = LocalTextStyle.current.tabularNumbers(),
                                 placeholder = { Text("0.00", style = MaterialTheme.typography.bodyMedium) },
                                 singleLine = true,
                                 prefix = {
                                     Text(
                                         text = "$currencySymbol ",
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = { qtyFocusRequester.requestFocus() }),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -3572,7 +3747,7 @@ fun AddEditItemSheet(
                             Text(
                                 text = "Stock Qty ($unit)",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -3594,9 +3769,10 @@ fun AddEditItemSheet(
                                         }
                                     }
                                 },
+                                textStyle = LocalTextStyle.current.tabularNumbers(),
                                 placeholder = { Text("1") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = { unitBuyFocusRequester.requestFocus() }),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -3627,7 +3803,7 @@ fun AddEditItemSheet(
                         Text(
                             text = "Unit of Measure",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
                         LazyRow(
@@ -3645,10 +3821,10 @@ fun AddEditItemSheet(
                                         unit = u
                                         isUnitManuallySelected = true
                                     },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = AppShapes.Medium,
                                     color = if (isSelectedUnit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                     border = BorderStroke(
-                                        1.dp,
+                                        0.5.dp,
                                         if (isSelectedUnit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                     ),
                                     modifier = Modifier.testTag("unit_segment_$u")
@@ -3656,7 +3832,7 @@ fun AddEditItemSheet(
                                     Text(
                                         text = u,
                                         fontSize = 12.5.sp,
-                                        fontWeight = if (isSelectedUnit) FontWeight.Bold else FontWeight.Medium,
+                                        fontWeight = if (isSelectedUnit) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (isSelectedUnit) Color.White else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                     )
@@ -3670,7 +3846,7 @@ fun AddEditItemSheet(
                         Text(
                             text = "Purchase Cost (Buy Rate vs Total Cost)",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
 
@@ -3691,6 +3867,7 @@ fun AddEditItemSheet(
                                         totalBuyStr = ""
                                     }
                                 },
+                                textStyle = LocalTextStyle.current.tabularNumbers(),
                                 label = { Text("Buy / $unit ($currencySymbol)", fontSize = 11.5.sp, maxLines = 1) },
                                 placeholder = { Text("0.00") },
                                 singleLine = true,
@@ -3701,7 +3878,7 @@ fun AddEditItemSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = { totalBuyFocusRequester.requestFocus() }),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -3731,6 +3908,7 @@ fun AddEditItemSheet(
                                         unitBuyStr = ""
                                     }
                                 },
+                                textStyle = LocalTextStyle.current.tabularNumbers(),
                                 label = { Text("Total Cost ($currencySymbol)", fontSize = 11.5.sp, maxLines = 1) },
                                 placeholder = { Text("0.00") },
                                 singleLine = true,
@@ -3741,7 +3919,7 @@ fun AddEditItemSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -3779,17 +3957,18 @@ fun AddEditItemSheet(
                                             val calcSell = parsedUnitBuy * (1.0 + pct / 100.0)
                                             sellPriceStr = formatAutoCalc(calcSell)
                                         },
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = AppShapes.Small,
                                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text(
                                             text = "+$pct%",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            style = AmountTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.primary,
                                             textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(vertical = 5.dp)
                                         )
                                     }
@@ -3800,14 +3979,11 @@ fun AddEditItemSheet(
 
                     // Live Profit, Markup & Margin Badge (#7: explicitly labels both Markup and Margin)
                     if (parsedSell > 0 && parsedUnitBuy > 0) {
+                        val profitLedgerColors = LocalLedgerColors.current
                         val markupAndMarginLabel = com.example.feature.items.ItemsViewModel.formatMarkupAndMargin(parsedUnitBuy, parsedSell)
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (liveProfit >= 0) CreditGreen.copy(alpha = 0.12f) else DebitRed.copy(alpha = 0.12f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (liveProfit >= 0) CreditGreen.copy(alpha = 0.35f) else DebitRed.copy(alpha = 0.35f)
-                            ),
+                            shape = AppShapes.Medium,
+                            color = if (liveProfit >= 0) profitLedgerColors.creditContainer else profitLedgerColors.debitContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -3826,31 +4002,24 @@ fun AddEditItemSheet(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (liveProfit >= 0) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
+                                            imageVector = if (liveProfit >= 0) Icons.Outlined.TrendingUp else Icons.Outlined.TrendingDown,
                                             contentDescription = null,
-                                            tint = if (liveProfit >= 0) CreditGreen else DebitRed,
+                                            tint = if (liveProfit >= 0) profitLedgerColors.creditStrong else profitLedgerColors.debitStrong,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
                                             text = "${if (liveProfit >= 0) "Profit" else "Loss"}: ${Formatters.formatCurrency(Math.abs(liveProfit), currencySymbol)}/$unit",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (liveProfit >= 0) CreditGreen else DebitRed
+                                            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (liveProfit >= 0) profitLedgerColors.creditStrong else profitLedgerColors.debitStrong
                                         )
                                     }
 
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (liveProfit >= 0) CreditGreen else DebitRed
-                                    ) {
-                                        Text(
-                                            text = markupAndMarginLabel,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
+                                    TintedBadge(
+                                        text = markupAndMarginLabel,
+                                        tone = if (liveProfit >= 0) BadgeTone.Credit else BadgeTone.Debit,
+                                        tabularDigits = true
+                                    )
                                 }
                             }
                         }
@@ -3866,8 +4035,8 @@ fun AddEditItemSheet(
                     ) {
                         Text(
                             text = "SIZES & VARIANTS (${variants.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             letterSpacing = 0.5.sp
                         )
@@ -3890,9 +4059,9 @@ fun AddEditItemSheet(
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = AppShapes.Large,
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -3917,8 +4086,7 @@ fun AddEditItemSheet(
                                             ) {
                                                 Text(
                                                     text = "${vIndex + 1}",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = AmountTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                                     color = Color.White,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
@@ -3926,7 +4094,7 @@ fun AddEditItemSheet(
                                             Text(
                                                 text = if (v.label.isNotBlank()) v.label else "Size / Variant Block",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                         }
@@ -3937,7 +4105,7 @@ fun AddEditItemSheet(
                                                 modifier = Modifier.size(24.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Default.Close,
+                                                    imageVector = Icons.Outlined.Close,
                                                     contentDescription = "Remove Variant",
                                                     tint = DebitRed,
                                                     modifier = Modifier.size(16.dp)
@@ -3958,7 +4126,7 @@ fun AddEditItemSheet(
                                             },
                                             label = { Text("Size Label (e.g. 500g)") },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = AppShapes.Medium,
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                                                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -3979,9 +4147,10 @@ fun AddEditItemSheet(
                                                 val sellNum = cleanSell.toDoubleOrNull() ?: 0.0
                                                 variants[vIndex] = variants[vIndex].copy(sellPrice = sellNum, sellPriceStr = cleanSell)
                                             },
+                                            textStyle = LocalTextStyle.current.tabularNumbers(),
                                             label = { Text("Sell ($currencySymbol)") },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = AppShapes.Medium,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -4024,10 +4193,11 @@ fun AddEditItemSheet(
                                                     variants[vIndex] = variants[vIndex].copy(qty = parsedQ, buyRate = newTotal)
                                                 }
                                             },
+                                            textStyle = LocalTextStyle.current.tabularNumbers(),
                                             label = { Text("Qty", fontSize = 11.sp) },
                                             placeholder = { Text("1") },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = AppShapes.Medium,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -4055,10 +4225,11 @@ fun AddEditItemSheet(
                                                     variants[vIndex] = variants[vIndex].copy(buyRate = 0.0)
                                                 }
                                             },
+                                            textStyle = LocalTextStyle.current.tabularNumbers(),
                                             label = { Text("Buy/Unit ($currencySymbol)", fontSize = 11.sp) },
                                             placeholder = { Text("0.00") },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = AppShapes.Medium,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -4086,10 +4257,11 @@ fun AddEditItemSheet(
                                                     variants[vIndex] = variants[vIndex].copy(buyRate = 0.0)
                                                 }
                                             },
+                                            textStyle = LocalTextStyle.current.tabularNumbers(),
                                             label = { Text("Total Buy ($currencySymbol)", fontSize = 11.sp) },
                                             placeholder = { Text("0.00") },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = AppShapes.Medium,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -4121,16 +4293,16 @@ fun AddEditItemSheet(
                                 )
                             )
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("add_another_size_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("+ Add Another Size", fontWeight = FontWeight.Bold)
+                        Text("+ Add Another Size", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -4177,7 +4349,7 @@ fun AddEditItemSheet(
                 Button(
                     onClick = { handleSave() },
                     enabled = isFormValid && !isSubmitting,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.Large,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = Color.White,
@@ -4190,11 +4362,11 @@ fun AddEditItemSheet(
                         .weight(1f)
                         .testTag("save_rate_item_button")
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (existingItem == null) "Save & Add" else "Update Item",
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
@@ -4242,6 +4414,10 @@ fun PriceHistorySheet(
         variants.firstOrNull { it.id == selectedVariantId } ?: variants.firstOrNull()
     }
 
+    val activeFallbackQty = remember(item, selectedVariant, isMultiVariant) {
+        if (isMultiVariant && selectedVariant != null) selectedVariant.qty else item.qty
+    }
+
     val activeHistoryJson = remember(item, selectedVariant, isMultiVariant) {
         if (isMultiVariant && selectedVariant != null) {
             if (selectedVariant.priceHistoryJson.isNotBlank() && selectedVariant.priceHistoryJson != "[]") {
@@ -4251,7 +4427,8 @@ fun PriceHistorySheet(
                     date = if (item.lastUpdated > 0) item.lastUpdated else System.currentTimeMillis(),
                     buyRate = selectedVariant.buyRate,
                     sellPrice = selectedVariant.sellPrice,
-                    sellPriceStr = selectedVariant.sellPriceStr
+                    sellPriceStr = selectedVariant.sellPriceStr,
+                    qty = selectedVariant.qty.takeIf { it > 0.0 }
                 )
                 encodePriceHistory(listOf(initialPoint))
             }
@@ -4263,7 +4440,8 @@ fun PriceHistorySheet(
                     date = if (item.lastUpdated > 0) item.lastUpdated else System.currentTimeMillis(),
                     buyRate = item.buyRate,
                     sellPrice = item.sellPrice,
-                    sellPriceStr = item.sellPriceStr
+                    sellPriceStr = item.sellPriceStr,
+                    qty = item.qty.takeIf { it > 0.0 }
                 )
                 encodePriceHistory(listOf(initialPoint))
             }
@@ -4294,11 +4472,13 @@ fun PriceHistorySheet(
             val activeBuy = selectedVariant?.buyRate ?: item.buyRate
             val activeSell = selectedVariant?.sellPrice ?: item.sellPrice
             val activeSellStr = selectedVariant?.sellPriceStr ?: item.sellPriceStr
+            val activeQtyVal = (selectedVariant?.qty ?: item.qty).takeIf { it > 0.0 }
             val initialPoint = PricePoint(
                 date = if (item.lastUpdated > 0) item.lastUpdated else System.currentTimeMillis(),
                 buyRate = activeBuy,
                 sellPrice = activeSell,
-                sellPriceStr = activeSellStr
+                sellPriceStr = activeSellStr,
+                qty = activeQtyVal
             )
             val initialList = listOf(initialPoint)
             historyList = initialList
@@ -4315,38 +4495,30 @@ fun PriceHistorySheet(
     var showAddPricePointDialog by remember { mutableStateOf(false) }
     var editingPricePointIndex by remember { mutableStateOf<Int?>(null) }
     var isGraphExpanded by remember(item.id, historyList.size) { mutableStateOf(historyList.size >= 2) }
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val isDark = isAppInDarkTheme()
+    val sheetLedgerColors = LocalLedgerColors.current
 
     val animatedBgColor by animateColorAsState(
-        targetValue = if (isGraphExpanded) Color(0xFF379358) else (if (isDark) Color(0xFF1B2E21) else Color(0xFFEAF6ED)),
+        targetValue = if (isGraphExpanded) MaterialTheme.colorScheme.primary else sheetLedgerColors.creditContainer,
         animationSpec = tween(220),
         label = "graphToggleBg"
     )
     val animatedIconColor by animateColorAsState(
-        targetValue = if (isGraphExpanded) Color.White else Color(0xFF379358),
+        targetValue = if (isGraphExpanded) MaterialTheme.colorScheme.onPrimary else sheetLedgerColors.creditStrong,
         animationSpec = tween(220),
         label = "graphToggleIcon"
     )
+    val reducedMotion = com.example.ui.components.LocalReducedMotion.current
     val buttonScale by animateFloatAsState(
         targetValue = if (isGraphExpanded) 1.05f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = com.example.ui.components.AppMotion.standardSpec(reducedMotion),
         label = "graphToggleScale"
     )
 
-    ModalBottomSheet(
+    com.example.ui.components.LedgerSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { false }
-        ),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        scrimColor = Color.Black.copy(alpha = 0.55f)
+        containerColor = elevatedSurfaceColor(isDark)
     ) {
         Column(
             modifier = Modifier
@@ -4354,10 +4526,7 @@ fun PriceHistorySheet(
                 .fillMaxHeight(0.75f)
                 .padding(20.dp)
                 .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
+                    animationSpec = com.example.ui.components.AppMotion.standardIntSizeSpec(reducedMotion)
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -4374,22 +4543,59 @@ fun PriceHistorySheet(
                     Text(
                         text = item.name,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val currentSellNumeric = if (isMultiVariant && selectedVariant != null) {
+                        selectedVariant.sellPrice
+                    } else {
+                        item.sellPrice
+                    }
                     val currentSellDisplay = if (isMultiVariant && selectedVariant != null) {
                         selectedVariant.getDisplaySellPrice()
                     } else {
                         item.getDisplaySellPrice()
                     }
-                    Text(
-                        text = "Current Sell: $currencySymbol$currentSellDisplay",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
+                    val currentBuyRateRaw = if (isMultiVariant && selectedVariant != null) {
+                        selectedVariant.buyRate
+                    } else {
+                        item.buyRate
+                    }
+                    val currentPerUnitBuy = com.example.data.RatePricingHelper.computePerUnitBuyPrice(
+                        buyRate = currentBuyRateRaw,
+                        quantity = activeFallbackQty
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        Text(
+                            text = "Sell:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                        AnimatedRollingText(
+                            text = "$currencySymbol$currentSellDisplay",
+                            numericValue = currentSellNumeric,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "•  Buy/unit:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                        AnimatedRollingText(
+                            text = Formatters.formatCurrency(currentPerUnitBuy, currencySymbol),
+                            numericValue = currentPerUnitBuy,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row(
@@ -4398,34 +4604,34 @@ fun PriceHistorySheet(
                 ) {
                     // Small Pin / Unpin Button inside Item Detail Popup
                     val pinBgColor by animateColorAsState(
-                        targetValue = if (isPinned) Color(0xFF379358) else (if (isDark) Color(0xFF1B2E21) else Color(0xFFEAF6ED)),
+                        targetValue = if (isPinned) MaterialTheme.colorScheme.primary else sheetLedgerColors.creditContainer,
                         animationSpec = tween(220),
                         label = "detailPinBg"
                     )
                     val pinIconColor by animateColorAsState(
-                        targetValue = if (isPinned) Color.White else Color(0xFF379358),
+                        targetValue = if (isPinned) MaterialTheme.colorScheme.onPrimary else sheetLedgerColors.creditStrong,
                         animationSpec = tween(220),
                         label = "detailPinIcon"
                     )
                     Surface(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            AppHaptics.toggle(view, !isPinned)
                             onTogglePin()
                         },
                         shape = CircleShape,
                         color = pinBgColor,
                         border = BorderStroke(
-                            1.dp,
-                            if (isPinned) Color(0xFF379358) else Color(0xFF379358).copy(alpha = 0.25f)
+                            0.5.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (isPinned) 1f else 0.25f)
                         ),
-                        shadowElevation = if (isPinned) 3.dp else 1.dp,
+                        shadowElevation = CardElevations.Resting,
                         modifier = Modifier
                             .size(42.dp)
                             .testTag("detail_popup_pin_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                 contentDescription = if (isPinned) "Unpin item" else "Pin item",
                                 tint = pinIconColor,
                                 modifier = Modifier
@@ -4438,16 +4644,16 @@ fun PriceHistorySheet(
                     // Circular Graph Toggle Button
                     Surface(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            AppHaptics.toggle(view, !isGraphExpanded)
                             isGraphExpanded = !isGraphExpanded
                         },
                         shape = CircleShape,
                         color = animatedBgColor,
                         border = BorderStroke(
-                            1.dp,
-                            if (isGraphExpanded) Color(0xFF379358) else Color(0xFF379358).copy(alpha = 0.25f)
+                            0.5.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (isGraphExpanded) 1f else 0.25f)
                         ),
-                        shadowElevation = if (isGraphExpanded) 3.dp else 1.dp,
+                        shadowElevation = CardElevations.Resting,
                         modifier = Modifier
                             .size(42.dp)
                             .graphicsLayer {
@@ -4458,7 +4664,7 @@ fun PriceHistorySheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.ShowChart,
+                                imageVector = Icons.Outlined.ShowChart,
                                 contentDescription = if (isGraphExpanded) "Collapse price history graph" else "Expand price history graph",
                                 tint = animatedIconColor,
                                 modifier = Modifier.size(20.dp)
@@ -4473,7 +4679,7 @@ fun PriceHistorySheet(
                             .testTag("close_price_history_sheet_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = "Close",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -4493,19 +4699,19 @@ fun PriceHistorySheet(
                 ) {
                     variants.forEach { v ->
                         val isSelected = (v.id == selectedVariant?.id)
-                        val pillBg = if (isSelected) StatusEmerald else (if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7))
-                        val pillText = if (isSelected) Color.White else (if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280))
-                        val pillBorder = if (isSelected) null else BorderStroke(1.dp, if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA))
+                        val pillBg = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                        val pillText = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        val pillBorder = if (isSelected) null else restingCardBorder(isDark)
 
                         Surface(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                AppHaptics.light(view)
                                 selectedVariantId = v.id
                             },
-                            shape = RoundedCornerShape(20.dp),
+                            shape = AppShapes.Large,
                             color = pillBg,
                             border = pillBorder,
-                            shadowElevation = if (isSelected) 2.dp else 0.dp,
+                            shadowElevation = CardElevations.Resting,
                             modifier = Modifier
                                 .padding(horizontal = 4.dp)
                                 .widthIn(max = 140.dp)
@@ -4514,7 +4720,7 @@ fun PriceHistorySheet(
                             Text(
                                 text = v.label,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = pillText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -4529,17 +4735,11 @@ fun PriceHistorySheet(
             AnimatedVisibility(
                 visible = isGraphExpanded,
                 enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(animationSpec = tween(220)),
+                    animationSpec = com.example.ui.components.AppMotion.standardIntSizeSpec(reducedMotion)
+                ) + fadeIn(animationSpec = com.example.ui.components.AppMotion.fadeInSpec(reducedMotion, 180)),
                 exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeOut(animationSpec = tween(180))
+                    animationSpec = com.example.ui.components.AppMotion.standardIntSizeSpec(reducedMotion)
+                ) + fadeOut(animationSpec = com.example.ui.components.AppMotion.fadeOutSpec(reducedMotion, 150))
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -4547,10 +4747,11 @@ fun PriceHistorySheet(
                 ) {
                     FluentPriceHistoryChart(
                         history = historyList,
-                        currencySymbol = currencySymbol
+                        currencySymbol = currencySymbol,
+                        fallbackQty = activeFallbackQty
                     )
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                    HairlineDivider()
                 }
             }
 
@@ -4561,28 +4762,37 @@ fun PriceHistorySheet(
             ) {
                 Text(
                     text = "History (${historyList.size})",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.tabularNumbers(),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
                 Button(
                     onClick = { showAddPricePointDialog = true },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Add Price", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                 }
             }
 
             if (historyList.isEmpty()) {
-                // Empty block
+                val historyLang = com.example.ui.i18n.LocalAppLanguage.current
+                PremiumEmptyState(
+                    type = EmptyStateType.PRICE_HISTORY,
+                    title = AppStrings.noPriceHistoryTitle(historyLang),
+                    subtitle = AppStrings.noPriceHistorySubtitle(historyLang),
+                    actionLabel = "Add Price",
+                    onActionClick = { showAddPricePointDialog = true },
+                    actionTestTag = "price_history_empty_add_button",
+                    modifier = Modifier.weight(1f)
+                )
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -4600,7 +4810,7 @@ fun PriceHistorySheet(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -4617,15 +4827,15 @@ fun PriceHistorySheet(
                                     ) {
                                         Text(
                                             text = Formatters.formatDate(point.date),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
 
                                     }
                                     Text(
                                         text = Formatters.formatTime(point.date),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -4636,13 +4846,18 @@ fun PriceHistorySheet(
                                     } ?: "$currencySymbol${point.getDisplaySellPrice()}"
                                     Text(
                                         text = "SELL: $sellFormatted",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyLarge.tabularNumbers(),
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                    val perUnitBuy = com.example.data.RatePricingHelper.computeEntryPerUnitBuyPrice(
+                                        buyRate = point.buyRate,
+                                        entryQty = point.qty,
+                                        fallbackQty = activeFallbackQty
+                                    )
                                     Text(
-                                        text = "Buy Cost: ${Formatters.formatCurrency(point.buyRate, currencySymbol)}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "Buy/unit: ${Formatters.formatCurrency(perUnitBuy, currencySymbol)}",
+                                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -4654,7 +4869,7 @@ fun PriceHistorySheet(
                                         onClick = { editingPricePointIndex = index },
                                         modifier = Modifier.size(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit History Entry", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Edit History Entry", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = {
@@ -4684,7 +4899,7 @@ fun PriceHistorySheet(
                                         },
                                         modifier = Modifier.size(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete Entry", tint = DebitRed, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Delete Entry", tint = DebitRed, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -4710,7 +4925,13 @@ fun PriceHistorySheet(
             onDismiss = { showAddPricePointDialog = false },
             onSave = { timestamp, buyNum, sellStr ->
                 val sellNum = sellStr.toDoubleOrNull() ?: 0.0
-                val newPoint = PricePoint(date = timestamp, buyRate = buyNum, sellPrice = sellNum, sellPriceStr = sellStr)
+                val newPoint = PricePoint(
+                    date = timestamp,
+                    buyRate = buyNum,
+                    sellPrice = sellNum,
+                    sellPriceStr = sellStr,
+                    qty = activeFallbackQty.takeIf { it > 0.0 }
+                )
                 val newList = (historyList + newPoint)
                     .distinctBy { (it.date / 1000) to (it.sellPriceStr.ifBlank { it.sellPrice.toString() }) }
                     .sortedByDescending { it.date }
@@ -4739,12 +4960,19 @@ fun PriceHistorySheet(
             },
             onSaveVariantRate = { variantId, timestamp, buyNum, sellStr ->
                 val sellNum = sellStr.toDoubleOrNull() ?: 0.0
+                val matchedVariantQty = dialogVariants.firstOrNull { it.id == variantId }?.qty?.takeIf { it > 0.0 }
                 val updatedVariants = dialogVariants.map { v ->
                     if (v.id == variantId) v.copy(buyRate = buyNum, sellPrice = sellNum, sellPriceStr = sellStr)
                     else v
                 }
                 val updatedVariantsJson = RateItemEntity.encodeVariants(updatedVariants)
-                val newPoint = PricePoint(date = timestamp, buyRate = buyNum, sellPrice = sellNum, sellPriceStr = sellStr)
+                val newPoint = PricePoint(
+                    date = timestamp,
+                    buyRate = buyNum,
+                    sellPrice = sellNum,
+                    sellPriceStr = sellStr,
+                    qty = matchedVariantQty ?: activeFallbackQty.takeIf { it > 0.0 }
+                )
                 val newList = (historyList + newPoint)
                     .distinctBy { (it.date / 1000) to (it.sellPriceStr.ifBlank { it.sellPrice.toString() }) }
                     .sortedByDescending { it.date }
@@ -4776,7 +5004,13 @@ fun PriceHistorySheet(
             onDismiss = { editingPricePointIndex = null },
             onSave = { timestamp, buyNum, sellStr ->
                 val sellNum = sellStr.toDoubleOrNull() ?: 0.0
-                val updatedPoint = PricePoint(date = timestamp, buyRate = buyNum, sellPrice = sellNum, sellPriceStr = sellStr)
+                val updatedPoint = PricePoint(
+                    date = timestamp,
+                    buyRate = buyNum,
+                    sellPrice = sellNum,
+                    sellPriceStr = sellStr,
+                    qty = targetPoint.qty ?: activeFallbackQty.takeIf { it > 0.0 }
+                )
                 val newList = historyList.toMutableList()
                 newList[editingPricePointIndex!!] = updatedPoint
                 val sortedList = newList.sortedByDescending { it.date }
@@ -4805,12 +5039,19 @@ fun PriceHistorySheet(
             },
             onSaveVariantRate = { variantId, timestamp, buyNum, sellStr ->
                 val sellNum = sellStr.toDoubleOrNull() ?: 0.0
+                val matchedVariantQty = dialogVariants.firstOrNull { it.id == variantId }?.qty?.takeIf { it > 0.0 }
                 val updatedVariants = dialogVariants.map { v ->
                     if (v.id == variantId) v.copy(buyRate = buyNum, sellPrice = sellNum, sellPriceStr = sellStr)
                     else v
                 }
                 val updatedVariantsJson = RateItemEntity.encodeVariants(updatedVariants)
-                val updatedPoint = PricePoint(date = timestamp, buyRate = buyNum, sellPrice = sellNum, sellPriceStr = sellStr)
+                val updatedPoint = PricePoint(
+                    date = timestamp,
+                    buyRate = buyNum,
+                    sellPrice = sellNum,
+                    sellPriceStr = sellStr,
+                    qty = targetPoint.qty ?: matchedVariantQty ?: activeFallbackQty.takeIf { it > 0.0 }
+                )
                 val newList = historyList.toMutableList()
                 if (editingPricePointIndex!! < newList.size) {
                     newList[editingPricePointIndex!!] = updatedPoint
@@ -4839,17 +5080,18 @@ fun VariantPricingTable(
     onVariantSelect: ((RateVariant) -> Unit)? = null
 ) {
     val isDark = isAppInDarkTheme()
-    val tableBorderColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE3EFE6)
-    val headerBgColor = if (isDark) Color(0xFF252528) else Color(0xFFF2F8F4)
-    val rowBgColor = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val selectedRowBgColor = if (isDark) StatusEmerald.copy(alpha = 0.25f) else StatusEmerald.copy(alpha = 0.12f)
-    val textPrimaryColor = if (isDark) Color.White else Color(0xFF1C1C1E)
-    val textMutedColor = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    val ledgerColors = LocalLedgerColors.current
+    val tableBorderColor = restingCardBorderColor(isDark)
+    val headerBgColor = MaterialTheme.colorScheme.surfaceVariant
+    val rowBgColor = MaterialTheme.colorScheme.surface
+    val selectedRowBgColor = ledgerColors.creditContainer
+    val textPrimaryColor = MaterialTheme.colorScheme.onSurface
+    val textMutedColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = AppShapes.Medium,
         color = rowBgColor,
-        border = BorderStroke(1.dp, tableBorderColor),
+        border = BorderStroke(0.5.dp, tableBorderColor),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -4865,14 +5107,14 @@ fun VariantPricingTable(
                 Text(
                     text = "VARIANT / SIZE",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = textMutedColor,
                     modifier = Modifier.weight(1.2f)
                 )
                 Text(
                     text = "BUY COST",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = textMutedColor,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1.0f)
@@ -4880,14 +5122,14 @@ fun VariantPricingTable(
                 Text(
                     text = "SELL PRICE",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = textMutedColor,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1.0f)
                 )
             }
 
-            HorizontalDivider(color = tableBorderColor, thickness = 1.dp)
+            HairlineDivider(color = tableBorderColor)
 
             // Table Body Rows
             variants.forEachIndexed { index, variant ->
@@ -4915,48 +5157,54 @@ fun VariantPricingTable(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = StatusEmerald.copy(alpha = if (isSelected) 0.8f else 0.25f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isSelected) 0.85f else 0.30f),
                             modifier = Modifier.size(6.dp)
                         ) {}
                         Text(
                             text = variant.label.ifBlank { "Standard" },
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             color = textPrimaryColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    // Buy Cost
+                    // Buy Cost (per unit)
                     val unitSuffix = if (variant.unit.isNotBlank()) "/${variant.unit.lowercase()}" else ""
                     val buyText = if (variant.buyRate > 0) {
-                        val eff = if (variant.qty > 0) variant.buyRate / variant.qty else variant.buyRate
+                        val eff = com.example.data.RatePricingHelper.computePerUnitBuyPrice(variant.buyRate, variant.qty)
                         if (eff % 1.0 == 0.0) "$currencySymbol${eff.toLong()}$unitSuffix"
                         else "$currencySymbol${String.format(java.util.Locale.US, "%.2f", eff)}$unitSuffix"
                     } else "—"
 
                     Text(
                         text = buyText,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                         color = textMutedColor,
                         textAlign = TextAlign.End,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1.0f)
                     )
 
                     // Sell Price
                     Text(
                         text = "$currencySymbol${variant.getDisplaySellPrice()}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = StatusEmerald,
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = ledgerColors.creditStrong,
                         textAlign = TextAlign.End,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1.0f)
                     )
                 }
 
                 if (index < variants.size - 1) {
-                    HorizontalDivider(color = tableBorderColor.copy(alpha = 0.5f), thickness = 0.5.dp)
+                    HairlineDivider(color = tableBorderColor.copy(alpha = 0.5f))
                 }
             }
         }
@@ -5038,22 +5286,33 @@ fun HistoricalPriceRecordDialog(
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onDismiss() },
             contentAlignment = Alignment.BottomCenter
         ) {
+            val updateReducedMotion = LocalReducedMotion.current
             AnimatedVisibility(
                 visible = isVisible,
                 enter = slideInVertically(
                     initialOffsetY = { it },
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
-                ) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                    animationSpec = AppMotion.navigationIntOffsetSpec(updateReducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(updateReducedMotion)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = AppMotion.navigationIntOffsetSpec(updateReducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(updateReducedMotion))
             ) {
+                val dialogLedgerColors = LocalLedgerColors.current
+                val fieldBg = if (isDark) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
                 Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    color = if (isDark) Color(0xFF1C1C1E) else Color.White,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 16.dp,
-                    border = BorderStroke(1.dp, if (isDark) Color(0xFF2C2C2E) else Color(0xFFE3EFE6)),
+                    shape = AppShapes.SheetTop,
+                    color = elevatedSurfaceColor(isDark),
+                    tonalElevation = 0.dp,
+                    shadowElevation = CardElevations.Resting,
+                    border = restingCardBorder(isDark),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .softCardShadow(
+                            isDark = isDark,
+                            shape = AppShapes.SheetTop,
+                            elevation = CardElevations.Modal
+                        )
                         .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { /* prevent dismiss */ }
                         .imePadding()
                 ) {
@@ -5074,14 +5333,14 @@ fun HistoricalPriceRecordDialog(
                                     text = if (title.contains("Edit", ignoreCase = true)) "Edit Price Record" else "Add Price Record",
                                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isDark) Color.White else Color(0xFF1C1C1E),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = itemName,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                    color = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -5094,13 +5353,13 @@ fun HistoricalPriceRecordDialog(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F4F3))
+                                    .background(if (isDark) dialogLedgerColors.surfaceLevel3 else MaterialTheme.colorScheme.surfaceVariant)
                                     .testTag("close_price_record_dialog")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = "Close",
-                                    tint = if (isDark) Color(0xFFD1D5DB) else Color(0xFF4B5563),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -5112,8 +5371,8 @@ fun HistoricalPriceRecordDialog(
                                 Text(
                                     text = "MULTI-VARIANT PRICING TABLE",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     letterSpacing = 0.5.sp
                                 )
                                 VariantPricingTable(
@@ -5134,25 +5393,25 @@ fun HistoricalPriceRecordDialog(
                             Text(
                                 text = "RECORD DATE",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 letterSpacing = 0.5.sp
                             )
 
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFAFCF9),
-                                border = BorderStroke(1.dp, if (isDark) Color(0xFF3A3A3C) else Color(0xFFE3EFE6)),
+                                shape = AppShapes.Large,
+                                color = fieldBg,
+                                border = restingCardBorder(isDark),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(AppShapes.Large)
                                     .clickable {
-                                        AppHaptics.performTap(view)
                                         val cal = Calendar.getInstance().apply { timeInMillis = selectedTimestamp }
                                         DatePickerDialog(
                                             context,
                                             if (isDark) android.R.style.Theme_DeviceDefault_Dialog else android.R.style.Theme_DeviceDefault_Light_Dialog,
                                             { _, y, m, d ->
+                                                AppHaptics.selection(view)
                                                 val newCal = Calendar.getInstance().apply {
                                                     set(Calendar.YEAR, y)
                                                     set(Calendar.MONTH, m)
@@ -5184,21 +5443,21 @@ fun HistoricalPriceRecordDialog(
                                         Icon(
                                             imageVector = Icons.Outlined.CalendarToday,
                                             contentDescription = null,
-                                            tint = StatusEmerald,
+                                            tint = dialogLedgerColors.creditStrong,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Text(
                                             text = formattedDateText,
-                                            style = MaterialTheme.typography.bodyLarge,
+                                            style = MaterialTheme.typography.bodyLarge.tabularNumbers(),
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isDark) Color.White else Color(0xFF1C1C1E)
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
 
                                     Icon(
-                                        imageVector = Icons.Default.KeyboardArrowRight,
+                                        imageVector = Icons.Outlined.KeyboardArrowRight,
                                         contentDescription = "Select date",
-                                        tint = if (isDark) Color(0xFF8E8E93) else Color(0xFF9CA3AF),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -5212,32 +5471,33 @@ fun HistoricalPriceRecordDialog(
                                 Text(
                                     text = if (currentVariant != null) "Buy Cost for ${currentVariant.label} ($currencySymbol)" else "Buy Cost ($currencySymbol)",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color.White else Color(0xFF1C1C1E)
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 OutlinedTextField(
                                     value = buyStr,
                                     onValueChange = { buyStr = it },
-                                    placeholder = { Text("0.00", style = MaterialTheme.typography.bodyMedium, color = if (isDark) Color(0xFF71717A) else Color(0xFF9CA3AF)) },
+                                    textStyle = LocalTextStyle.current.tabularNumbers(),
+                                    placeholder = { Text("0.00", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     singleLine = true,
                                     leadingIcon = {
                                         Text(
                                             text = currencySymbol,
-                                            fontWeight = FontWeight.ExtraBold,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
-                                            color = StatusEmerald,
+                                            color = dialogLedgerColors.creditStrong,
                                             modifier = Modifier.padding(start = 12.dp, end = 2.dp)
                                         )
                                     },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.Large,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = StatusEmerald,
-                                        unfocusedBorderColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE3EFE6),
-                                        focusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFAFCF9),
-                                        unfocusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color.White,
-                                        focusedTextColor = if (isDark) Color.White else Color(0xFF1C1C1E),
-                                        unfocusedTextColor = if (isDark) Color.White else Color(0xFF1C1C1E)
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = restingCardBorderColor(isDark),
+                                        focusedContainerColor = fieldBg,
+                                        unfocusedContainerColor = fieldBg,
+                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -5250,32 +5510,33 @@ fun HistoricalPriceRecordDialog(
                                 Text(
                                     text = if (currentVariant != null) "Selling Price for ${currentVariant.label} ($currencySymbol)" else "Selling Price ($currencySymbol)",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color.White else Color(0xFF1C1C1E)
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 OutlinedTextField(
                                     value = sellStr,
                                     onValueChange = { sellStr = it },
-                                    placeholder = { Text("0.00", style = MaterialTheme.typography.bodyMedium, color = if (isDark) Color(0xFF71717A) else Color(0xFF9CA3AF)) },
+                                    textStyle = LocalTextStyle.current.tabularNumbers(),
+                                    placeholder = { Text("0.00", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     singleLine = true,
                                     leadingIcon = {
                                         Text(
                                             text = currencySymbol,
-                                            fontWeight = FontWeight.ExtraBold,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
-                                            color = StatusEmerald,
+                                            color = dialogLedgerColors.creditStrong,
                                             modifier = Modifier.padding(start = 12.dp, end = 2.dp)
                                         )
                                     },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.Large,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = StatusEmerald,
-                                        unfocusedBorderColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE3EFE6),
-                                        focusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFAFCF9),
-                                        unfocusedContainerColor = if (isDark) Color(0xFF2C2C2E) else Color.White,
-                                        focusedTextColor = if (isDark) Color.White else Color(0xFF1C1C1E),
-                                        unfocusedTextColor = if (isDark) Color.White else Color(0xFF1C1C1E)
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = restingCardBorderColor(isDark),
+                                        focusedContainerColor = fieldBg,
+                                        unfocusedContainerColor = fieldBg,
+                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -5300,7 +5561,7 @@ fun HistoricalPriceRecordDialog(
                                     text = "Cancel",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (isDark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
@@ -5309,7 +5570,7 @@ fun HistoricalPriceRecordDialog(
                                 onClick = {
                                     if (!isSubmitting) {
                                         isSubmitting = true
-                                        AppHaptics.performConfirm(view)
+                                        AppHaptics.success(view)
                                         val buyNum = buyStr.toDoubleOrNull() ?: 0.0
                                         if (variants.isNotEmpty() && currentVariant != null) {
                                             onSaveVariantRate(currentVariant.id, selectedTimestamp, buyNum, sellStr)
@@ -5318,12 +5579,12 @@ fun HistoricalPriceRecordDialog(
                                         }
                                     }
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = AppShapes.Large,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = StatusEmerald,
-                                    contentColor = Color.White,
-                                    disabledContainerColor = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E7EB),
-                                    disabledContentColor = if (isDark) Color(0xFF6B7280) else Color(0xFF9CA3AF)
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    disabledContainerColor = if (isDark) dialogLedgerColors.surfaceLevel3 else MaterialTheme.colorScheme.outlineVariant,
+                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier
                                     .height(48.dp)
@@ -5331,11 +5592,11 @@ fun HistoricalPriceRecordDialog(
                                     .padding(start = 16.dp)
                                     .testTag("save_price_record_button")
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (title.contains("Edit", ignoreCase = true)) "Save Changes" else "Add Entry",
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     style = MaterialTheme.typography.bodyLarge
                                 )
                             }

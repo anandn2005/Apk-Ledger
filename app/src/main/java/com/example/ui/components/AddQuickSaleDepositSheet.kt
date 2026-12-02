@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,10 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.CallMade
-import androidx.compose.material.icons.outlined.CallReceived
-import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,8 +28,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -43,18 +41,20 @@ import com.example.data.CustomerWithBalance
 import com.example.data.TransactionType
 import com.example.ui.AppHaptics
 import com.example.ui.Formatters
+import com.example.ui.theme.AmountTextStyle
+import com.example.ui.theme.AppShapes
 import com.example.ui.theme.CreditGreen
 import com.example.ui.theme.DebitRed
+import com.example.ui.theme.HairlineDivider
+import com.example.ui.theme.LocalLedgerColors
+import com.example.ui.theme.elevatedSurfaceColor
+import com.example.ui.theme.isAppInDarkTheme
+import com.example.ui.theme.restingCardBorderColor
+import com.example.ui.theme.tabularNumbers
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-private val AccentGreen = Color(0xFF379358)
-private val AccentGreenLight = Color(0xFFEAF6ED)
-private val BorderGreenGray = Color(0xFFE3EFE6)
-private val TextPrimary = Color(0xFF1C1C1E)
-private val TextSecondary = Color(0xFF8E8E93)
 
 private fun launchQuickEntryDatePicker(
     context: Context,
@@ -135,7 +135,7 @@ fun AddQuickSaleDepositSheet(
     BackHandler { onDismiss() }
 
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -193,24 +193,19 @@ fun AddQuickSaleDepositSheet(
         }
     }
 
-    ModalBottomSheet(
+    val isDark = isAppInDarkTheme()
+    val ledgerColors = LocalLedgerColors.current
+    val AccentGreen = MaterialTheme.colorScheme.primary
+    val AccentGreenLight = ledgerColors.creditContainer
+    val BorderGreenGray = restingCardBorderColor(isDark)
+    val TextPrimary = MaterialTheme.colorScheme.onSurface
+    val TextSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val chipUnselectedBg = if (isDark) ledgerColors.surfaceLevel3 else MaterialTheme.colorScheme.surfaceVariant
+
+    LedgerSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { true }
-        ),
-        containerColor = Color.White,
-        scrimColor = Color.Black.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = {
-            Surface(
-                modifier = Modifier.padding(vertical = 10.dp),
-                color = TextSecondary.copy(alpha = 0.3f),
-                shape = CircleShape
-            ) {
-                Box(modifier = Modifier.size(width = 38.dp, height = 4.dp))
-            }
-        }
+        containerColor = elevatedSurfaceColor(isDark),
+        scrimAlphaTarget = 0.36f
     ) {
         Column(
             modifier = Modifier
@@ -231,14 +226,14 @@ fun AddQuickSaleDepositSheet(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (isSale) DebitRed.copy(alpha = 0.12f) else CreditGreen.copy(alpha = 0.12f),
+                        color = if (isSale) ledgerColors.debitContainer else ledgerColors.creditContainer,
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = actionIcon,
                                 contentDescription = null,
-                                tint = if (isSale) DebitRed else CreditGreen,
+                                tint = if (isSale) ledgerColors.debitStrong else ledgerColors.creditStrong,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -248,7 +243,7 @@ fun AddQuickSaleDepositSheet(
                         Text(
                             text = actionTitle,
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
                         Text(
@@ -264,14 +259,14 @@ fun AddQuickSaleDepositSheet(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Outlined.Close,
                         contentDescription = "Close",
                         tint = TextSecondary
                     )
                 }
             }
 
-            HorizontalDivider(color = BorderGreenGray, thickness = 1.dp)
+            HairlineDivider()
 
             // ============================================================
             // FIELD 1: CUSTOMER SELECTOR / AUTOCOMPLETE
@@ -279,7 +274,7 @@ fun AddQuickSaleDepositSheet(
             Text(
                 text = "CUSTOMER *",
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = TextSecondary,
                 letterSpacing = 0.8.sp
             )
@@ -287,9 +282,9 @@ fun AddQuickSaleDepositSheet(
             if (selectedCustomer != null) {
                 // Selected Customer Chip Card
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AppShapes.Large,
                     color = AccentGreenLight,
-                    border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.4f)),
+                    border = BorderStroke(0.5.dp, AccentGreen.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -313,7 +308,7 @@ fun AddQuickSaleDepositSheet(
                                     Text(
                                         text = selectedCustomer.customer.name.take(1).uppercase(),
                                         fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = Color.White
                                     )
                                 }
@@ -323,7 +318,7 @@ fun AddQuickSaleDepositSheet(
                                 Text(
                                     text = selectedCustomer.customer.name,
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -331,7 +326,7 @@ fun AddQuickSaleDepositSheet(
                                 if (selectedCustomer.customer.phone.isNotBlank()) {
                                     Text(
                                         text = selectedCustomer.customer.phone,
-                                        fontSize = 12.sp,
+                                        style = AmountTextStyle.copy(fontSize = 12.sp),
                                         color = TextSecondary
                                     )
                                 }
@@ -346,7 +341,7 @@ fun AddQuickSaleDepositSheet(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = Icons.Outlined.Close,
                                 contentDescription = "Clear Customer",
                                 tint = TextSecondary
                             )
@@ -367,14 +362,14 @@ fun AddQuickSaleDepositSheet(
                     placeholder = { Text("Search name or phone number...", fontSize = 14.sp) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Default.Search,
+                            imageVector = Icons.Outlined.Search,
                             contentDescription = null,
                             tint = AccentGreen,
                             modifier = Modifier.size(20.dp)
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AccentGreen,
                         unfocusedBorderColor = BorderGreenGray,
@@ -388,8 +383,9 @@ fun AddQuickSaleDepositSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 160.dp)
-                        .background(Color.White, RoundedCornerShape(12.dp))
-                        .border(1.dp, BorderGreenGray, RoundedCornerShape(12.dp))
+                        .clip(AppShapes.Medium)
+                        .background(Color.White, AppShapes.Medium)
+                        .border(0.5.dp, BorderGreenGray, AppShapes.Medium)
                 ) {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth()
@@ -422,7 +418,7 @@ fun AddQuickSaleDepositSheet(
                                             Text(
                                                 text = custItem.customer.name.take(1).uppercase(),
                                                 fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.SemiBold,
                                                 color = AccentGreen
                                             )
                                         }
@@ -432,13 +428,13 @@ fun AddQuickSaleDepositSheet(
                                         Text(
                                             text = custItem.customer.name,
                                             fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = TextPrimary
                                         )
                                         if (custItem.customer.phone.isNotBlank()) {
                                             Text(
                                                 text = custItem.customer.phone,
-                                                fontSize = 11.sp,
+                                                style = AmountTextStyle.copy(fontSize = 11.sp),
                                                 color = TextSecondary
                                             )
                                         }
@@ -447,13 +443,15 @@ fun AddQuickSaleDepositSheet(
 
                                 Text(
                                     text = Formatters.formatCurrency(Math.abs(custItem.netBalance), currencySymbol),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
                                     color = if (custItem.netBalance > 0) CreditGreen else DebitRed
                                 )
                             }
 
-                            HorizontalDivider(color = BorderGreenGray.copy(alpha = 0.6f), thickness = 0.5.dp)
+                            HairlineDivider(startIndent = 56.dp)
                         }
 
                         // Inline Add New Customer Option
@@ -475,7 +473,7 @@ fun AddQuickSaleDepositSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.AddCircleOutline,
+                                        imageVector = Icons.Outlined.AddCircleOutline,
                                         contentDescription = null,
                                         tint = AccentGreen,
                                         modifier = Modifier.size(20.dp)
@@ -483,7 +481,7 @@ fun AddQuickSaleDepositSheet(
                                     Text(
                                         text = "+ Add \"${customerSearchQuery.trim()}\" as new customer",
                                         fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = AccentGreen
                                     )
                                 }
@@ -500,7 +498,7 @@ fun AddQuickSaleDepositSheet(
                 Text(
                     text = "AMOUNT ($currencySymbol) *",
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = TextSecondary,
                     letterSpacing = 0.8.sp,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -513,19 +511,22 @@ fun AddQuickSaleDepositSheet(
                             char.isDigit() || char == '.' || char == '+' || char == '*' || char == '×' || char == '-'
                         }
                     },
+                    textStyle = LocalTextStyle.current.tabularNumbers(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
                         .focusRequester(amountFocusRequester)
                         .testTag("quick_entry_amount_input"),
-                    placeholder = { Text("0 or 120+50", fontSize = 15.sp) },
-                    prefix = { Text("$currencySymbol ", fontWeight = FontWeight.Bold, color = AccentGreen) },
+                    placeholder = { Text("0 or 120+50", style = AmountTextStyle.copy(fontSize = 15.sp)) },
+                    prefix = { Text("$currencySymbol ", fontWeight = FontWeight.SemiBold, color = AccentGreen) },
                     suffix = if (hasMathOperators && evaluatedAmount > 0.0) {
                         {
                             Text(
                                 text = "= ${Formatters.formatCurrency(evaluatedAmount, currencySymbol)}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = AmountTextStyle.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 color = AccentGreen
                             )
                         }
@@ -533,7 +534,7 @@ fun AddQuickSaleDepositSheet(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AccentGreen,
                         unfocusedBorderColor = BorderGreenGray,
@@ -554,22 +555,26 @@ fun AddQuickSaleDepositSheet(
                         modifier = Modifier
                             .weight(1f)
                             .height(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(AppShapes.Small)
                             .clickable {
                                 val current = evaluateMathExpression(amountText) ?: 0.0
                                 val next = current + addVal
                                 amountText = if (next % 1.0 == 0.0) next.toLong().toString() else String.format(Locale.US, "%.2f", next)
                             },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = AppShapes.Small,
                         color = AccentGreenLight.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.25f))
+                        border = BorderStroke(0.5.dp, AccentGreen.copy(alpha = 0.25f))
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = "$currencySymbol$label",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AccentGreen
+                                style = AmountTextStyle.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = AccentGreen,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -579,21 +584,21 @@ fun AddQuickSaleDepositSheet(
                         modifier = Modifier
                             .width(40.dp)
                             .height(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(AppShapes.Small)
                             .clickable {
                                 if (amountText.isNotEmpty() && amountText.last().isDigit()) {
                                     amountText += op
                                 }
                             },
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFF4F6F4),
-                        border = BorderStroke(1.dp, BorderGreenGray)
+                        shape = AppShapes.Small,
+                        color = chipUnselectedBg,
+                        border = BorderStroke(0.5.dp, BorderGreenGray)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = label,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = TextPrimary
                             )
                         }
@@ -615,23 +620,25 @@ fun AddQuickSaleDepositSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(AppShapes.Small)
                         .clickable {
                             val todayTs = Formatters.shiftCalendarDay(System.currentTimeMillis(), 0)
                             selectedDateTs = todayTs
                             dateText = Formatters.formatDate(todayTs)
                         }
                         .testTag("date_chip_today"),
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isTodaySelected) AccentGreenLight else Color(0xFFF4F6F4),
+                    shape = AppShapes.Small,
+                    color = if (isTodaySelected) AccentGreenLight else chipUnselectedBg,
                     border = if (isTodaySelected) BorderStroke(1.dp, AccentGreen) else null
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = "Today",
                             fontSize = 12.sp,
-                            fontWeight = if (isTodaySelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isTodaySelected) AccentGreen else TextSecondary
+                            fontWeight = if (isTodaySelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isTodaySelected) ledgerColors.creditStrong else TextSecondary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -641,23 +648,25 @@ fun AddQuickSaleDepositSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(AppShapes.Small)
                         .clickable {
                             val yesterdayTs = Formatters.shiftCalendarDay(System.currentTimeMillis(), -1)
                             selectedDateTs = yesterdayTs
                             dateText = Formatters.formatDate(yesterdayTs)
                         }
                         .testTag("date_chip_yesterday"),
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isYesterdaySelected) AccentGreenLight else Color(0xFFF4F6F4),
+                    shape = AppShapes.Small,
+                    color = if (isYesterdaySelected) AccentGreenLight else chipUnselectedBg,
                     border = if (isYesterdaySelected) BorderStroke(1.dp, AccentGreen) else null
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = "Yesterday",
                             fontSize = 12.sp,
-                            fontWeight = if (isYesterdaySelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isYesterdaySelected) AccentGreen else TextSecondary
+                            fontWeight = if (isYesterdaySelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isYesterdaySelected) ledgerColors.creditStrong else TextSecondary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -667,7 +676,7 @@ fun AddQuickSaleDepositSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(AppShapes.Small)
                         .clickable {
                             focusManager.clearFocus()
                             keyboardController?.hide()
@@ -677,8 +686,8 @@ fun AddQuickSaleDepositSheet(
                             }
                         }
                         .testTag("date_chip_calendar"),
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (!isTodaySelected && !isYesterdaySelected) AccentGreenLight else Color(0xFFF4F6F4),
+                    shape = AppShapes.Small,
+                    color = if (!isTodaySelected && !isYesterdaySelected) AccentGreenLight else chipUnselectedBg,
                     border = if (!isTodaySelected && !isYesterdaySelected) BorderStroke(1.dp, AccentGreen) else null
                 ) {
                     Row(
@@ -687,7 +696,7 @@ fun AddQuickSaleDepositSheet(
                         modifier = Modifier.padding(horizontal = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CalendarMonth,
+                            imageVector = Icons.Outlined.CalendarMonth,
                             contentDescription = null,
                             tint = if (!isTodaySelected && !isYesterdaySelected) AccentGreen else TextSecondary,
                             modifier = Modifier.size(13.dp)
@@ -695,9 +704,13 @@ fun AddQuickSaleDepositSheet(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (!isTodaySelected && !isYesterdaySelected) dateText else "Calendar",
-                            fontSize = 12.sp,
-                            fontWeight = if (!isTodaySelected && !isYesterdaySelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (!isTodaySelected && !isYesterdaySelected) AccentGreen else TextSecondary
+                            style = AmountTextStyle.copy(
+                                fontSize = 12.sp,
+                                fontWeight = if (!isTodaySelected && !isYesterdaySelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (!isTodaySelected && !isYesterdaySelected) AccentGreen else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -711,7 +724,7 @@ fun AddQuickSaleDepositSheet(
                     Text(
                         text = "SALE PAYMENT STATUS",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = TextSecondary,
                         letterSpacing = 0.8.sp
                     )
@@ -720,7 +733,7 @@ fun AddQuickSaleDepositSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(BorderGreenGray.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .background(BorderGreenGray.copy(alpha = 0.4f), AppShapes.Medium)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -732,15 +745,17 @@ fun AddQuickSaleDepositSheet(
                                     .weight(1f)
                                     .height(38.dp)
                                     .clickable { saleStatusOption = key },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Small,
                                 color = if (isSelected) (if (key == "DUE") DebitRed else AccentGreen) else Color.Transparent,
                                 contentColor = if (isSelected) Color.White else TextSecondary
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
                                     Text(
                                         text = label,
                                         fontSize = 13.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -762,7 +777,7 @@ fun AddQuickSaleDepositSheet(
                             Text(
                                 text = "PAYMENT METHOD",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = TextSecondary,
                                 letterSpacing = 0.8.sp
                             )
@@ -770,7 +785,7 @@ fun AddQuickSaleDepositSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(BorderGreenGray.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                                    .background(BorderGreenGray.copy(alpha = 0.3f), AppShapes.Medium)
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -782,7 +797,7 @@ fun AddQuickSaleDepositSheet(
                                             .weight(1f)
                                             .height(36.dp)
                                             .clickable { selectedPaymentMode = method },
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AppShapes.Small,
                                         color = if (isSelected) AccentGreen else Color.Transparent,
                                         contentColor = if (isSelected) Color.White else TextSecondary
                                     ) {
@@ -790,7 +805,7 @@ fun AddQuickSaleDepositSheet(
                                             Text(
                                                 text = method,
                                                 fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                             )
                                         }
                                     }
@@ -805,7 +820,7 @@ fun AddQuickSaleDepositSheet(
                     Text(
                         text = "PAYMENT MODE",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = TextSecondary,
                         letterSpacing = 0.8.sp
                     )
@@ -813,7 +828,7 @@ fun AddQuickSaleDepositSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(BorderGreenGray.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .background(BorderGreenGray.copy(alpha = 0.4f), AppShapes.Medium)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -825,15 +840,17 @@ fun AddQuickSaleDepositSheet(
                                     .weight(1f)
                                     .height(36.dp)
                                     .clickable { selectedPaymentMode = mode },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Small,
                                 color = if (isSelected) AccentGreen else Color.Transparent,
                                 contentColor = if (isSelected) Color.White else TextSecondary
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                                     Text(
                                         text = mode,
                                         fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -851,7 +868,7 @@ fun AddQuickSaleDepositSheet(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Note / Description (Optional)", fontSize = 14.sp) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = AppShapes.Medium,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AccentGreen,
                     unfocusedBorderColor = BorderGreenGray,
@@ -892,17 +909,18 @@ fun AddQuickSaleDepositSheet(
                 ) {
                     Text(
                         text = "Cancel",
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = TextSecondary,
                         fontSize = 15.sp
                     )
                 }
 
+                val saveBtnInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         val amt = evaluatedAmount
                         if (selectedCustomerId.isNotBlank() && amt > 0.0) {
-                            AppHaptics.performConfirm(context as? android.view.View)
+                            AppHaptics.success(view)
                             val effectivePaymentMethod = if (isSale) {
                                 if (saleStatusOption == "PAID") selectedPaymentMode else "DUE"
                             } else {
@@ -920,7 +938,8 @@ fun AddQuickSaleDepositSheet(
                         }
                     },
                     enabled = isSaveEnabled,
-                    shape = RoundedCornerShape(12.dp),
+                    interactionSource = saveBtnInteraction,
+                    shape = AppShapes.Medium,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AccentGreen,
                         contentColor = Color.White,
@@ -930,13 +949,19 @@ fun AddQuickSaleDepositSheet(
                     modifier = Modifier
                         .weight(1.2f)
                         .height(48.dp)
+                        .pressScale(
+                            targetScale = 0.94f,
+                            interactionSource = saveBtnInteraction,
+                            enabled = isSaveEnabled
+                        )
                         .testTag("save_quick_entry_button")
                 ) {
                     Text(
                         text = "Save $actionTitle",
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

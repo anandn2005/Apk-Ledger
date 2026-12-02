@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AmountTextStyle
 import com.example.ui.theme.springPressable
 
 /**
@@ -40,10 +41,11 @@ fun CircularSettingsButton(
     badgeText: String? = null,
     testTag: String = ""
 ) {
-    val circleBg = if (isDark) Color(0xFF132A1C) else Color(0xFFEAF6ED)
-    val circleBorder = if (isDark) Color(0xFF1F4D2F) else Color(0xFFD2EBD9)
-    val iconTint = if (isDark) Color(0xFF4CAF6E) else Color(0xFF379358)
-    val labelColor = if (isDark) Color(0xFFE4E4E7) else Color(0xFF2C2C2E)
+    val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
+    val circleBg = ledgerColors.creditContainer
+    val circleBorder = com.example.ui.theme.restingCardBorderColor(isDark)
+    val iconTint = ledgerColors.creditStrong
+    val labelColor = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = modifier
@@ -56,15 +58,9 @@ fun CircularSettingsButton(
             Box(
                 modifier = Modifier
                     .size(64.dp)
-                    .shadow(
-                        elevation = 3.dp,
-                        shape = CircleShape,
-                        ambientColor = Color(0x0A000000),
-                        spotColor = Color(0x14000000)
-                    )
                     .clip(CircleShape)
                     .background(circleBg)
-                    .border(1.dp, circleBorder, CircleShape)
+                    .border(0.5.dp, circleBorder, CircleShape)
                     .springPressable(
                         hapticFeedback = true,
                         pressedScale = 0.95f,
@@ -85,16 +81,18 @@ fun CircularSettingsButton(
                 Box(
                     modifier = Modifier
                         .offset(x = 4.dp, y = (-2).dp)
-                        .background(iconTint, CircleShape)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = badgeText,
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        lineHeight = 10.sp
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = AmountTextStyle.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 10.sp
+                        )
                     )
                 }
             }

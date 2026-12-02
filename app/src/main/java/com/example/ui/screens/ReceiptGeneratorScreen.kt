@@ -16,14 +16,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,10 +50,9 @@ import com.example.data.ReceiptDraftManager
 import com.example.ui.Formatters
 import com.example.ui.LedgerUiState
 import com.example.ui.components.AddCustomerDialog
+import com.example.ui.components.ConfirmActionSheet
 import com.example.ui.components.LedgerOutlinedTextField
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.DebitRed
-import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.*
 import com.example.ui.utils.ReceiptData
 import com.example.ui.utils.ReceiptGenerator
 import com.example.ui.utils.ReceiptLineItem
@@ -333,13 +331,13 @@ fun ReceiptGeneratorScreen(
                     Text(
                         text = "Generate Receipt",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -354,12 +352,12 @@ fun ReceiptGeneratorScreen(
                                 handleClearDraft()
                             }
                         },
-                        colors = ButtonDefaults.textButtonColors(contentColor = DebitRed)
+                        colors = ButtonDefaults.textButtonColors(contentColor = LocalLedgerColors.current.debitStrong)
                     ) {
                         Text(
                             text = "CLEAR",
-                            fontWeight = FontWeight.Bold,
-                            color = DebitRed,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LocalLedgerColors.current.debitStrong,
                             letterSpacing = 0.5.sp
                         )
                     }
@@ -378,15 +376,16 @@ fun ReceiptGeneratorScreen(
                     .imePadding()
                     .navigationBarsPadding(),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 10.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                shadowElevation = CardElevations.Resting
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HairlineDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                     // Summary line
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -396,7 +395,7 @@ fun ReceiptGeneratorScreen(
                         Column {
                             Text(
                                 text = "${items.size} ${if (items.size == 1) "item" else "items"} • Subtotal: ${Formatters.formatCurrency(subtotal, state.currencySymbol)}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (taxAmount > 0 || discountAmount > 0) {
@@ -406,7 +405,7 @@ fun ReceiptGeneratorScreen(
                                 }.joinToString(" • ")
                                 Text(
                                     text = adjustments,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -424,9 +423,9 @@ fun ReceiptGeneratorScreen(
                             )
                             Text(
                                 text = Formatters.formatCurrency(grandTotal, state.currencySymbol),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (selectedPaymentMode == "DUE") DebitRed else MaterialTheme.colorScheme.primary
+                                style = MaterialTheme.typography.titleLarge.tabularNumbers(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selectedPaymentMode == "DUE") LocalLedgerColors.current.debitStrong else LocalLedgerColors.current.creditStrong
                             )
                         }
                     }
@@ -440,7 +439,7 @@ fun ReceiptGeneratorScreen(
                                 else -> "Add at least 1 item to generate receipt"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = DebitRed,
+                            color = LocalLedgerColors.current.debitStrong,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -455,14 +454,14 @@ fun ReceiptGeneratorScreen(
                         OutlinedButton(
                             onClick = { submitAndProcess(andShare = false) },
                             enabled = customerNameInput.isNotBlank() && items.isNotEmpty(),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = AppShapes.Large,
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("save_only_receipt_button")
                         ) {
                             Icon(
-                                Icons.Default.Save,
+                                Icons.Outlined.Save,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -474,10 +473,10 @@ fun ReceiptGeneratorScreen(
                         Button(
                             onClick = { submitAndProcess(andShare = true) },
                             enabled = customerNameInput.isNotBlank() && items.isNotEmpty(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CreditGreen,
-                                contentColor = Color.White,
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
                                 disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                                 disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             ),
@@ -488,39 +487,29 @@ fun ReceiptGeneratorScreen(
                                 .testTag("share_receipt_primary_button")
                         ) {
                             Icon(
-                                Icons.Default.Share,
+                                Icons.Outlined.Share,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Share Receipt", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+                            Text("Share Receipt", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
+                }
                 }
             }
         }
     ) { innerPadding ->
         if (showClearConfirmDialog) {
-            AlertDialog(
-                onDismissRequest = { showClearConfirmDialog = false },
-                title = { Text("Clear Receipt Draft?") },
-                text = { Text("This will remove all ${items.size} item(s) and customer details from the current receipt.") },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showClearConfirmDialog = false
-                            handleClearDraft()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = DebitRed)
-                    ) {
-                        Text("Clear Receipt", color = Color.White)
-                    }
+            ConfirmActionSheet(
+                title = "Clear Receipt Draft?",
+                message = "This will remove all ${items.size} item(s) and customer details from the current receipt.",
+                confirmLabel = "Clear Receipt",
+                onConfirm = {
+                    showClearConfirmDialog = false
+                    handleClearDraft()
                 },
-                dismissButton = {
-                    TextButton(onClick = { showClearConfirmDialog = false }) {
-                        Text("Cancel")
-                    }
-                }
+                onDismiss = { showClearConfirmDialog = false }
             )
         }
 
@@ -550,8 +539,8 @@ fun ReceiptGeneratorScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), AppShapes.Large)
+                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), AppShapes.Large)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -565,7 +554,7 @@ fun ReceiptGeneratorScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            Icons.Default.Person,
+                            Icons.Outlined.Person,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -573,23 +562,15 @@ fun ReceiptGeneratorScreen(
                         Text(
                             text = "Customer *",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
 
                     if (!selectedCustomerId.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = CreditGreen.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                "Linked Ledger",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CreditGreen,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        TintedBadge(
+                            text = "Linked Ledger",
+                            tone = BadgeTone.Credit
+                        )
                     } else if (customerNameInput.isNotBlank()) {
                         Text(
                             text = "+ More Details",
@@ -597,7 +578,7 @@ fun ReceiptGeneratorScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(AppShapes.Small)
                                 .clickable { showFullCustomerSheet = true }
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -622,19 +603,19 @@ fun ReceiptGeneratorScreen(
                         },
                         placeholder = { Text("Search or type customer name...", style = MaterialTheme.typography.bodyMedium) },
                         leadingIcon = {
-                            Icon(Icons.Default.PersonSearch, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.PersonSearch, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { startVoiceInput("customer") }) {
-                                    Icon(Icons.Default.Mic, contentDescription = "Voice Input", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.Mic, contentDescription = "Voice Input", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 }
                                 if (customerNameInput.isNotBlank()) {
                                     IconButton(onClick = {
                                         customerNameInput = ""
                                         selectedCustomerId = null
                                     }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -642,7 +623,7 @@ fun ReceiptGeneratorScreen(
                         modifier = Modifier
                             .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
                             .fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -661,7 +642,7 @@ fun ReceiptGeneratorScreen(
                             DropdownMenuItem(
                                 text = {
                                     Column {
-                                        Text(item.customer.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                        Text(item.customer.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                         val details = listOfNotNull(
                                             item.customer.businessName.takeIf { it.isNotBlank() },
                                             item.customer.phone.takeIf { it.isNotBlank() }
@@ -669,7 +650,7 @@ fun ReceiptGeneratorScreen(
                                         if (details.isNotBlank()) {
                                             Text(
                                                 details,
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -688,7 +669,7 @@ fun ReceiptGeneratorScreen(
 
                         // Inline Quick-Add Customer Option
                         if (customerNameInput.isNotBlank() && !hasExactCustomerMatch) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            HairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                             DropdownMenuItem(
                                 text = {
                                     Row(
@@ -701,13 +682,13 @@ fun ReceiptGeneratorScreen(
                                             modifier = Modifier.size(26.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Outlined.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                         Column {
                                             Text(
                                                 text = "+ Add \"${customerNameInput.trim()}\" as customer",
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 style = MaterialTheme.typography.bodyMedium
                                             )
@@ -736,12 +717,13 @@ fun ReceiptGeneratorScreen(
                 OutlinedTextField(
                     value = customerMobileInput,
                     onValueChange = { customerMobileInput = it },
+                    textStyle = LocalTextStyle.current.tabularNumbers(),
                     placeholder = { Text("Customer mobile (optional)", style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = {
-                        Icon(Icons.Default.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -756,27 +738,31 @@ fun ReceiptGeneratorScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), AppShapes.Medium)
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val modeLedgerColors = LocalLedgerColors.current
                 listOf("UPI", "CASH", "DUE", "CHEQUE").forEach { mode ->
                     val isSelected = selectedPaymentMode == mode
-                    val activeBg = if (mode == "DUE") DebitRed else MaterialTheme.colorScheme.primary
+                    val activeBg = if (mode == "DUE") modeLedgerColors.debit else MaterialTheme.colorScheme.primary
+                    val activeFg = if (mode == "DUE") Color.White else MaterialTheme.colorScheme.onPrimary
                     Surface(
                         modifier = Modifier
                             .weight(1f)
                             .height(34.dp)
                             .clickable { selectedPaymentMode = mode },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = AppShapes.Small,
                         color = if (isSelected) activeBg else Color.Transparent,
-                        contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                        contentColor = if (isSelected) activeFg else MaterialTheme.colorScheme.onSurface
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = mode,
                                 fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -787,8 +773,8 @@ fun ReceiptGeneratorScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), AppShapes.Large)
+                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), AppShapes.Large)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -800,20 +786,13 @@ fun ReceiptGeneratorScreen(
                     Text(
                         text = "Items on Receipt",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "${items.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                    TintedBadge(
+                        text = "${items.size}",
+                        tone = BadgeTone.Primary,
+                        tabularDigits = true
+                    )
                 }
 
                 // Existing items list (compact rows above the quick-add line)
@@ -821,9 +800,9 @@ fun ReceiptGeneratorScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items.forEachIndexed { index, item ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Medium,
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -846,9 +825,9 @@ fun ReceiptGeneratorScreen(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Text(
                                                     text = "${index + 1}",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                                     fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
@@ -857,14 +836,14 @@ fun ReceiptGeneratorScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = item.description,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.SemiBold,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "${if (item.quantity % 1.0 == 0.0) item.quantity.toLong() else item.quantity} × ${Formatters.formatCurrency(item.unitPrice, state.currencySymbol)}",
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -876,8 +855,8 @@ fun ReceiptGeneratorScreen(
                                     ) {
                                         Text(
                                             text = Formatters.formatCurrency(item.total, state.currencySymbol),
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                                             color = MaterialTheme.colorScheme.primary
                                         )
 
@@ -891,7 +870,7 @@ fun ReceiptGeneratorScreen(
                                             modifier = Modifier.size(28.dp)
                                         ) {
                                             Icon(
-                                                Icons.Default.Edit,
+                                                Icons.Outlined.Edit,
                                                 contentDescription = "Edit Item Quantity & Rate",
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
@@ -903,9 +882,9 @@ fun ReceiptGeneratorScreen(
                                             modifier = Modifier.size(28.dp)
                                         ) {
                                             Icon(
-                                                Icons.Default.DeleteOutline,
+                                                Icons.Outlined.Delete,
                                                 contentDescription = "Remove",
-                                                tint = DebitRed,
+                                                tint = LocalLedgerColors.current.debitStrong,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -927,8 +906,8 @@ fun ReceiptGeneratorScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface, AppShapes.Medium)
+                        .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), AppShapes.Medium)
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -945,12 +924,12 @@ fun ReceiptGeneratorScreen(
                             },
                             placeholder = { Text("Item Name / Description...", style = MaterialTheme.typography.bodyMedium) },
                             leadingIcon = {
-                                Icon(Icons.Default.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             },
                             trailingIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { startVoiceInput("item") }) {
-                                        Icon(Icons.Default.Mic, contentDescription = "Voice Input", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Mic, contentDescription = "Voice Input", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             },
@@ -958,7 +937,7 @@ fun ReceiptGeneratorScreen(
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
                                 .fillMaxWidth()
                                 .focusRequester(itemDescFocusRequester),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             keyboardActions = KeyboardActions(onNext = { itemPriceFocusRequester.requestFocus() })
@@ -977,7 +956,7 @@ fun ReceiptGeneratorScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f, fill = false)) {
-                                                Text(suggestion.first, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                                Text(suggestion.first, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                                 if (suggestion.third.isNotBlank()) {
                                                     Text(suggestion.third, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
@@ -986,8 +965,8 @@ fun ReceiptGeneratorScreen(
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
                                                     text = Formatters.formatCurrency(suggestion.second, state.currencySymbol),
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
@@ -1023,8 +1002,8 @@ fun ReceiptGeneratorScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .height(44.dp)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, AppShapes.Medium)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), AppShapes.Medium)
                                 .padding(horizontal = 2.dp)
                         ) {
                             IconButton(
@@ -1034,7 +1013,7 @@ fun ReceiptGeneratorScreen(
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.Remove, contentDescription = "Decrease", modifier = Modifier.size(14.dp))
                             }
 
                             BasicTextField(
@@ -1042,8 +1021,8 @@ fun ReceiptGeneratorScreen(
                                 onValueChange = { newVal ->
                                     if (newVal.all { it.isDigit() || it == '.' }) itemQuantityText = newVal
                                 },
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
+                                textStyle = MaterialTheme.typography.bodyMedium.tabularNumbers().copy(
+                                    fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
@@ -1059,7 +1038,7 @@ fun ReceiptGeneratorScreen(
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Outlined.Add, contentDescription = "Increase", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             }
                         }
 
@@ -1067,12 +1046,13 @@ fun ReceiptGeneratorScreen(
                         OutlinedTextField(
                             value = itemPriceText,
                             onValueChange = { itemPriceText = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             placeholder = { Text("Rate (${state.currencySymbol})", style = MaterialTheme.typography.bodySmall) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
                                 .focusRequester(itemPriceFocusRequester),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { addCurrentQuickItem() })
@@ -1083,11 +1063,11 @@ fun ReceiptGeneratorScreen(
                         Button(
                             onClick = { addCurrentQuickItem() },
                             enabled = canAdd,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.height(44.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add Item", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Add, contentDescription = "Add Item", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1096,7 +1076,7 @@ fun ReceiptGeneratorScreen(
             // 4. TAX, DISCOUNT & DUE DAYS (Progressive Disclosure)
             Surface(
                 onClick = { isMoreOptionsExpanded = !isMoreOptionsExpanded },
-                shape = RoundedCornerShape(12.dp),
+                shape = AppShapes.Medium,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1111,7 +1091,7 @@ fun ReceiptGeneratorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Text(
                             text = "Tax, Discount & Due Days",
                             style = MaterialTheme.typography.bodySmall,
@@ -1119,18 +1099,27 @@ fun ReceiptGeneratorScreen(
                         )
                     }
                     Icon(
-                        if (isMoreOptionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        if (isMoreOptionsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            AnimatedVisibility(visible = isMoreOptionsExpanded) {
+            val moreOptReducedMotion = com.example.ui.components.LocalReducedMotion.current
+            AnimatedVisibility(
+                visible = isMoreOptionsExpanded,
+                enter = expandVertically(
+                    animationSpec = com.example.ui.components.AppMotion.standardIntSizeSpec(moreOptReducedMotion)
+                ) + fadeIn(animationSpec = com.example.ui.components.AppMotion.fadeInSpec(moreOptReducedMotion)),
+                exit = shrinkVertically(
+                    animationSpec = com.example.ui.components.AppMotion.standardIntSizeSpec(moreOptReducedMotion)
+                ) + fadeOut(animationSpec = com.example.ui.components.AppMotion.fadeOutSpec(moreOptReducedMotion))
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), AppShapes.Medium)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1141,27 +1130,30 @@ fun ReceiptGeneratorScreen(
                         OutlinedTextField(
                             value = dueDaysText,
                             onValueChange = { dueDaysText = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Due Days", style = MaterialTheme.typography.bodySmall) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
                         )
                         OutlinedTextField(
                             value = taxText,
                             onValueChange = { taxText = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Tax %", style = MaterialTheme.typography.bodySmall) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
                         )
                         OutlinedTextField(
                             value = discountText,
                             onValueChange = { discountText = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Disc (${state.currencySymbol})", style = MaterialTheme.typography.bodySmall) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AppShapes.Medium,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
                         )
@@ -1172,7 +1164,7 @@ fun ReceiptGeneratorScreen(
                         onValueChange = { notes = it },
                         placeholder = { Text("Notes / payment terms (optional)...", style = MaterialTheme.typography.bodySmall) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = AppShapes.Medium,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
@@ -1208,11 +1200,12 @@ fun ReceiptGeneratorScreen(
     if (editingItemIndex != null) {
         AlertDialog(
             onDismissRequest = { editingItemIndex = null },
+            containerColor = elevatedSurfaceColor(),
             title = {
                 Text(
                     text = "Edit Item Details",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
@@ -1226,7 +1219,7 @@ fun ReceiptGeneratorScreen(
                         label = { Text("Product / Item Name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = AppShapes.Medium
                     )
 
                     Row(
@@ -1236,21 +1229,23 @@ fun ReceiptGeneratorScreen(
                         OutlinedTextField(
                             value = editItemQtyText,
                             onValueChange = { editItemQtyText = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Quantity") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = AppShapes.Medium
                         )
 
                         OutlinedTextField(
                             value = editItemRateText,
                             onValueChange = { editItemRateText = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Rate (${state.currencySymbol})") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = AppShapes.Medium
                         )
                     }
 
@@ -1261,7 +1256,7 @@ fun ReceiptGeneratorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), AppShapes.Small)
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -1269,8 +1264,8 @@ fun ReceiptGeneratorScreen(
                         Text("Calculated Total:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             Formatters.formatCurrency(calculatedTotal, state.currencySymbol),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -1291,7 +1286,7 @@ fun ReceiptGeneratorScreen(
                             editingItemIndex = null
                         }
                     },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = AppShapes.Medium
                 ) {
                     Text("Update Item")
                 }
@@ -1308,12 +1303,13 @@ fun ReceiptGeneratorScreen(
         val targetItem = itemForVariantPicker!!
         AlertDialog(
             onDismissRequest = { itemForVariantPicker = null },
+            containerColor = elevatedSurfaceColor(),
             title = {
                 Column {
                     Text(
                         text = "Select Size / Variant",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = targetItem.name,
@@ -1324,18 +1320,15 @@ fun ReceiptGeneratorScreen(
                 }
             },
             text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                val variants = targetItem.getVariants()
+                InsetGroup(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                 ) {
-                    targetItem.getVariants().forEach { v ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    variants.forEachIndexed { vIdx, v ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     val formattedDesc = "${targetItem.name} (${v.label})"
                                     val price = v.sellPrice
@@ -1345,38 +1338,36 @@ fun ReceiptGeneratorScreen(
                                     itemForVariantPicker = null
                                     try { itemPriceFocusRequester.requestFocus() } catch (_: Exception) {}
                                 }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SubdirectoryArrowRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = v.label,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.SubdirectoryArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Text(
-                                    text = Formatters.formatCurrency(v.sellPrice, state.currencySymbol),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = v.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                            Text(
+                                text = Formatters.formatCurrency(v.sellPrice, state.currencySymbol),
+                                style = MaterialTheme.typography.titleSmall.tabularNumbers(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (vIdx < variants.lastIndex) {
+                            HairlineDivider(startIndent = 38.dp)
                         }
                     }
                 }

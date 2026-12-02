@@ -516,7 +516,9 @@ fun pushBusinessDetails() {
                 status = doc.getString("status") ?: "COMPLETED",
                 lastUpdated = updated,
                 isMerged = doc.getBoolean("isMerged") ?: (doc.getString("paymentMethod")?.equals("MERGED", ignoreCase = true) == true),
-                mergedChildrenJson = doc.getString("mergedChildrenJson") ?: "[]"
+                mergedChildrenJson = doc.getString("mergedChildrenJson") ?: "[]",
+                isArchived = doc.getBoolean("isArchived") ?: false,
+                archivedAt = doc.getLong("archivedAt") ?: 0L
             )
         }.associateBy { it.id }
 
@@ -1075,6 +1077,14 @@ fun pushBusinessDetails() {
         }
     }
 
+    /**
+     * Atomically upserts a batch of updated transactions (e.g., archive / unarchive).
+     */
+    fun pushTransactionsBatch(transactions: List<TransactionEntity>) {
+        if (transactions.isEmpty()) return
+        replaceTransactionsBatch(deleteIds = emptyList(), insertTxns = transactions)
+    }
+
     fun pushRateItem(rateItem: RateItemEntity) {
         prefs.markRecordDirty("rate_items", rateItem.id)
         val user = authManager.currentUser.value ?: return
@@ -1415,7 +1425,9 @@ fun pushBusinessDetails() {
             "rate" to safeRate,
             "subtotal" to safeSubtotal,
             "isMerged" to t.isMerged,
-            "mergedChildrenJson" to t.mergedChildrenJson
+            "mergedChildrenJson" to t.mergedChildrenJson,
+            "isArchived" to t.isArchived,
+            "archivedAt" to t.archivedAt
         )
     }
 

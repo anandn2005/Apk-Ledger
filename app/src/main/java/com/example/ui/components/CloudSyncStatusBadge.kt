@@ -20,15 +20,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import com.example.ui.AppHaptics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.auth.AuthUser
 import com.example.sync.SyncStatus
 import com.example.sync.SyncUiState
+import com.example.ui.theme.AmountTextStyle
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -42,87 +43,57 @@ fun CloudSyncStatusBadge(
     modifier: Modifier = Modifier
 ) {
     var showDialog by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
 
-    // Infinite rotation for syncing status
-    val infiniteTransition = rememberInfiniteTransition(label = "sync_rotation")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
-    )
-
-    // Pulse animation when transitioning to SYNCED
-    val syncPulseScale by animateFloatAsState(
-        targetValue = if (syncState.status == SyncStatus.SYNCED) 1.08f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
-        label = "syncPulseScale"
-    )
-
+    val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
     val (iconColor, bgColor) = when (syncState.status) {
-        SyncStatus.SYNCING -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-        SyncStatus.SYNCED -> Color(0xFF10B981) to Color(0xFFECFDF5)
-        SyncStatus.OFFLINE -> Color(0xFFE65100) to Color(0xFFFFF3E0)
-        SyncStatus.NOT_AUTHENTICATED -> MaterialTheme.colorScheme.outline to MaterialTheme.colorScheme.surfaceVariant
-        SyncStatus.ERROR -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.errorContainer
+        SyncStatus.SYNCING -> MaterialTheme.colorScheme.primary to ledgerColors.creditContainer
+        SyncStatus.SYNCED -> ledgerColors.creditStrong to ledgerColors.creditContainer
+        SyncStatus.OFFLINE -> ledgerColors.warningStrong to ledgerColors.warningContainer
+        SyncStatus.NOT_AUTHENTICATED -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceVariant
+        SyncStatus.ERROR -> ledgerColors.debitStrong to ledgerColors.debitContainer
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = CircleShape,
         color = bgColor,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = syncPulseScale
-                scaleY = syncPulseScale
-            }
-            .clip(RoundedCornerShape(20.dp))
+            .size(34.dp)
+            .clip(CircleShape)
             .combinedClickable(
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    AppHaptics.light(view)
                     onTriggerSync()
                 },
                 onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     showDialog = true
                 }
             )
             .testTag("cloud_sync_badge")
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            androidx.compose.animation.AnimatedContent(
+            AnimatedContent(
                 targetState = syncState.status,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.8f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f)))
-                        .togetherWith(fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 0.8f))
+                    fadeIn(animationSpec = tween(180))
+                        .togetherWith(fadeOut(animationSpec = tween(140)))
+                        .using(SizeTransform(clip = false))
                 },
-                label = "syncIconTransition"
+                contentAlignment = Alignment.Center,
+                label = "syncStatusBadgeTransition"
             ) { targetStatus ->
                 when (targetStatus) {
                     SyncStatus.SYNCING -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.Sync,
-                                contentDescription = "Syncing in progress",
-                                tint = iconColor,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .rotate(rotation)
-                            )
-                            Text(
-                                text = "Syncing...",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = iconColor
-                            )
-                        }
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .testTag("cloud_sync_spinner"),
+                            color = iconColor,
+                            strokeWidth = 2.dp
+                        )
                     }
                     SyncStatus.SYNCED -> {
                         Icon(
@@ -133,52 +104,28 @@ fun CloudSyncStatusBadge(
                         )
                     }
                     SyncStatus.OFFLINE -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.CloudOff,
-                                contentDescription = "Offline - Local active",
-                                tint = iconColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Offline",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = iconColor
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.CloudOff,
+                            contentDescription = "Offline - Local active",
+                            tint = iconColor,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                     SyncStatus.NOT_AUTHENTICATED -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.CloudQueue,
-                                contentDescription = "Sign in to sync",
-                                tint = iconColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Backup",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = iconColor
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.CloudQueue,
+                            contentDescription = "Sign in to sync",
+                            tint = iconColor,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                     SyncStatus.ERROR -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.SyncProblem,
-                                contentDescription = "Sync warning",
-                                tint = iconColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Alert",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = iconColor
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.SyncProblem,
+                            contentDescription = "Sync warning",
+                            tint = iconColor,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -188,6 +135,7 @@ fun CloudSyncStatusBadge(
     if (showDialog) {
         AlertDialog(
             onDismissRequest = { showDialog = false },
+            containerColor = com.example.ui.theme.elevatedSurfaceColor(),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +146,7 @@ fun CloudSyncStatusBadge(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Text("Cloud Sync", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Cloud Sync", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 }
             },
             text = {
@@ -228,7 +176,7 @@ fun CloudSyncStatusBadge(
                                     Text(
                                         text = (authUser.displayName?.firstOrNull() ?: authUser.email?.firstOrNull() ?: 'G').uppercase(),
                                         color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 16.sp
                                     )
                                 }
@@ -298,7 +246,7 @@ fun CloudSyncStatusBadge(
                                     SyncStatus.ERROR -> "Sync Warning"
                                 },
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = iconColor
                             )
                         }
@@ -312,8 +260,10 @@ fun CloudSyncStatusBadge(
                                 val df = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
                                 Text(
                                     text = df.format(Date(syncState.lastSyncTimestamp)),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 )
                             }
                         }

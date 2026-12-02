@@ -5,7 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,23 +15,25 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AppShapes
 
 @Composable
 fun PrivacyPolicyAndTermsDialog(
     onDismiss: () -> Unit,
     isDark: Boolean = false
 ) {
-    val cardBackground = if (isDark) Color(0xFF18181B) else Color.White
-    val textPrimary = if (isDark) Color(0xFFF4F4F5) else Color(0xFF1B2E22)
-    val textSecondary = if (isDark) Color(0xFFA1A1AA) else Color(0xFF64748B)
-    val accentGreen = if (isDark) Color(0xFF4CAF6E) else Color(0xFF379358)
+    val cardBackground = com.example.ui.theme.elevatedSurfaceColor(isDark)
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val accentGreen = MaterialTheme.colorScheme.primary
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = AppShapes.XLarge,
         containerColor = cardBackground,
         icon = {
             Icon(
-                imageVector = Icons.Default.PrivacyTip,
+                imageVector = Icons.Outlined.PrivacyTip,
                 contentDescription = null,
                 tint = accentGreen
             )
@@ -39,7 +41,7 @@ fun PrivacyPolicyAndTermsDialog(
         title = {
             Text(
                 text = "Privacy Policy & Terms",
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp,
                 color = textPrimary
             )
@@ -87,11 +89,11 @@ fun PrivacyPolicyAndTermsDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accentGreen, contentColor = Color.White),
+                shape = AppShapes.Medium,
+                colors = ButtonDefaults.buttonColors(containerColor = accentGreen, contentColor = MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier.testTag("close_privacy_terms_dialog")
             ) {
-                Text("Close", fontWeight = FontWeight.Bold)
+                Text("Close", fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -108,7 +110,7 @@ private fun PolicySection(
         Text(
             text = heading,
             fontSize = 13.5.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = titleColor
         )
         Text(

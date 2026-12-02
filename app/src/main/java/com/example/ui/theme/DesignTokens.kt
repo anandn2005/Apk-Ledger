@@ -26,13 +26,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.runtime.*
@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -72,59 +73,52 @@ object Spacing {
 }
 
 // ============================================================
-// 2) SPRING MOTION SYSTEM TOKENS
+// 2) SPRING MOTION SYSTEM TOKENS (Unified with AppMotion)
 // ============================================================
 object SpringMotion {
-    // Default interactive spring: 300 stiffness, 0.75 damping (snappy feel with subtle bounce)
-    val Default = spring<Float>(
-        dampingRatio = 0.75f,
-        stiffness = Spring.StiffnessMedium
-    )
-
-    // Bouncy spring for modal appearances and FAB expansion
-    val Bouncy = spring<Float>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
-
-    // Snappy spring for quick toggles and tabs
-    val Snappy = spring<Float>(
-        dampingRatio = 0.85f,
-        stiffness = Spring.StiffnessMedium
-    )
-
-    // Dp Spring
+    val Default = com.example.ui.components.AppMotion.Standard
+    val Bouncy = com.example.ui.components.AppMotion.Press
+    val Snappy = com.example.ui.components.AppMotion.Press
     val DpDefault = spring<Dp>(
-        dampingRatio = 0.75f,
-        stiffness = Spring.StiffnessMedium
+        dampingRatio = com.example.ui.components.AppMotion.STANDARD_DAMPING,
+        stiffness = com.example.ui.components.AppMotion.STANDARD_STIFFNESS
     )
 }
 
 // ============================================================
 // 3) REUSABLE SPRING PRESSABLE MODIFIER
-// Scales down on press (0.97f) and springs back to 1.0f on release
-// with optional subtle haptic feedback
+// Scales down on press (0.97f) with subtle alpha dim (0.85f) and springs
+// back to 1.0f on release in GPU graphicsLayer (zero recomposition per frame)
 // ============================================================
 fun Modifier.springPressable(
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
+    pressedAlpha: Float = 0.85f,
     hapticFeedback: Boolean = true,
     onClick: (() -> Unit)? = null
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = com.example.ui.components.LocalReducedMotion.current
     val view = LocalView.current
 
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1.0f,
-        animationSpec = SpringMotion.Default,
+        animationSpec = com.example.ui.components.AppMotion.pressSpec(reducedMotion),
         label = "springPressScale"
+    )
+    val alphaState = animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedAlpha else 1.0f,
+        animationSpec = com.example.ui.components.AppMotion.pressSpec(reducedMotion),
+        label = "springPressAlpha"
     )
 
     this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+            alpha = alphaState.value
         }
         .then(
             if (onClick != null && enabled) {
@@ -133,7 +127,7 @@ fun Modifier.springPressable(
                     indication = null
                 ) {
                     if (hapticFeedback) {
-                        AppHaptics.performTap(view)
+                        AppHaptics.light(view)
                     }
                     onClick()
                 }
@@ -142,25 +136,44 @@ fun Modifier.springPressable(
 }
 
 // ============================================================
-// 4) CARD ELEVATION & SHADOW SYSTEM
+// 3B) UNIFIED CORNER RADIUS SCALE (AppShapes)
+// ============================================================
+object AppShapes {
+    val Small: RoundedCornerShape = RoundedCornerShape(8.dp)                         // chips, badges
+    val Medium: RoundedCornerShape = RoundedCornerShape(12.dp)                       // inputs, buttons, small cards
+    val Large: RoundedCornerShape = RoundedCornerShape(16.dp)                        // cards, grouped lists
+    val XLarge: RoundedCornerShape = RoundedCornerShape(24.dp)                       // sheets, dialogs
+    val Pill: RoundedCornerShape = CircleShape                                       // full pill (50%)
+    val SheetTop: RoundedCornerShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp) // bottom sheets
+}
+
+// ============================================================
+// 4) CARD ELEVATION & SOFT SHADOW SYSTEM
+// Resting cards use 0dp shadow + subtle hairline border/fill contrast.
+// Floating elements (nav pill, FAB, speed dial, toasts, sheets/dialogs)
+// use one soft, low-opacity shadow in light mode and surface + faint border in dark mode.
 // ============================================================
 object CardElevations {
-    val Resting = 0.5.dp
-    val Hover = 2.dp
-    val Modal = 8.dp
-    val Floating = 6.dp
+    val Resting: Dp = 0.dp
+    val Hover: Dp = 2.dp
+    val Floating: Dp = 12.dp
+    val Modal: Dp = 18.dp
 }
 
 fun Modifier.softCardShadow(
     isDark: Boolean = false,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
-    elevation: Dp = CardElevations.Resting
-): Modifier = this.shadow(
-    elevation = elevation,
-    shape = shape,
-    spotColor = if (isDark) Color.Black.copy(alpha = 0.6f) else Color(0x150F172A),
-    ambientColor = if (isDark) Color.Black.copy(alpha = 0.4f) else Color(0x0A0F172A)
-)
+    shape: Shape = AppShapes.Large,
+    elevation: Dp = CardElevations.Floating
+): Modifier = if (isDark || elevation <= 0.dp) {
+    this
+} else {
+    this.shadow(
+        elevation = elevation,
+        shape = shape,
+        spotColor = Color.Black.copy(alpha = 0.08f),
+        ambientColor = Color.Black.copy(alpha = 0.04f)
+    )
+}
 
 // ============================================================
 // 5) PER-DIGIT ROLLING ODOMETER BALANCE DISPLAY TEXT
@@ -171,24 +184,36 @@ fun AnimatedBalanceText(
     currencySymbol: String = "₹",
     style: TextStyle = MaterialTheme.typography.titleMedium,
     color: Color = MaterialTheme.colorScheme.onSurface,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    debounceMillis: Long = 120L
 ) {
-    val formatted = remember(amount, currencySymbol) {
-        com.example.ui.Formatters.formatCurrency(amount, currencySymbol)
+    var committedAmount by remember { mutableDoubleStateOf(amount) }
+    var isIncreasing by remember { mutableStateOf(true) }
+    var hasRenderedFirst by remember { mutableStateOf(false) }
+    val reducedMotion = com.example.ui.components.LocalReducedMotion.current
+
+    LaunchedEffect(amount) {
+        if (!hasRenderedFirst) {
+            committedAmount = amount
+            hasRenderedFirst = true
+            return@LaunchedEffect
+        }
+        if (amount == committedAmount) return@LaunchedEffect
+        if (debounceMillis > 0L && !reducedMotion) {
+            kotlinx.coroutines.delay(debounceMillis)
+        }
+        isIncreasing = amount >= committedAmount
+        committedAmount = amount
     }
-    var previousAmount by remember { mutableDoubleStateOf(amount) }
-    val isIncreasing = amount >= previousAmount
-    SideEffect {
-        previousAmount = amount
+
+    val formatted = remember(committedAmount, currencySymbol) {
+        com.example.ui.Formatters.formatCurrency(committedAmount, currencySymbol)
     }
     val tabularStyle = remember(style) { style.tabularNumbers() }
 
     Row(
         modifier = modifier.animateContentSize(
-            animationSpec = spring(
-                dampingRatio = 0.82f,
-                stiffness = 440f
-            )
+            animationSpec = com.example.ui.components.AppMotion.standardIntSizeSpec(reducedMotion)
         ),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -199,21 +224,21 @@ fun AnimatedBalanceText(
                     AnimatedContent(
                         targetState = ch,
                         transitionSpec = {
-                            val rollUp = isIncreasing || targetState > initialState
-                            val enterOffset: (Int) -> Int = { h -> if (rollUp) h else -h }
-                            val exitOffset: (Int) -> Int = { h -> if (rollUp) -h else h }
-                            (slideInVertically(
-                                initialOffsetY = enterOffset,
-                                animationSpec = spring(
-                                    dampingRatio = 0.78f,
-                                    stiffness = 480f
+                            if (reducedMotion || !hasRenderedFirst || targetState == initialState) {
+                                fadeIn(snap()).togetherWith(fadeOut(snap()))
+                            } else {
+                                val enterOffset: (Int) -> Int = { h -> if (isIncreasing) h / 2 else -h / 2 }
+                                val exitOffset: (Int) -> Int = { h -> if (isIncreasing) -h / 2 else h / 2 }
+                                (slideInVertically(
+                                    initialOffsetY = enterOffset,
+                                    animationSpec = com.example.ui.components.AppMotion.standardIntOffsetSpec(false)
+                                ) + fadeIn(animationSpec = com.example.ui.components.AppMotion.fadeInSpec(false, 160))).togetherWith(
+                                    slideOutVertically(
+                                        targetOffsetY = exitOffset,
+                                        animationSpec = com.example.ui.components.AppMotion.standardIntOffsetSpec(false)
+                                    ) + fadeOut(animationSpec = com.example.ui.components.AppMotion.fadeOutSpec(false, 150))
                                 )
-                            ) + fadeIn(animationSpec = tween(140))).togetherWith(
-                                slideOutVertically(
-                                    targetOffsetY = exitOffset,
-                                    animationSpec = tween(140)
-                                ) + fadeOut(animationSpec = tween(110))
-                            )
+                            }
                         },
                         modifier = Modifier.clipToBounds(),
                         label = "odometer_digit_$reverseKey"
@@ -289,18 +314,20 @@ fun SwipeRevealRow(
     val maxLeftOverscrollPx = with(density) { (leftTrayWidthDp + 28.dp).toPx() }
     val triggerThresholdPx = with(density) { 52.dp.toPx() }
 
+    val reducedMotion = com.example.ui.components.LocalReducedMotion.current
     var offsetX by remember { mutableFloatStateOf(0f) }
     val animatedOffsetX by animateFloatAsState(
         targetValue = offsetX,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.example.ui.components.AppMotion.standardSpec(reducedMotion),
         label = "swipeRevealSpring"
     )
     var hasTriggeredHaptic by remember { mutableStateOf(false) }
 
+    val ledgerColors = LocalLedgerColors.current
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(AppShapes.Large)
     ) {
         // Revealed Left-Side Actions Backdrop (Swipe Right Action Tray: Pin / + Sale / + Got)
         if (animatedOffsetX > 4f && canSwipeRight) {
@@ -308,8 +335,8 @@ fun SwipeRevealRow(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
-                        if (isDark) Color(0xFF0F291E) else Color(0xFFECFDF5),
-                        RoundedCornerShape(14.dp)
+                        ledgerColors.creditContainer,
+                        AppShapes.Large
                     )
                     .padding(start = 10.dp),
                 contentAlignment = Alignment.CenterStart
@@ -322,10 +349,10 @@ fun SwipeRevealRow(
                         Box(
                             modifier = Modifier
                                 .size(width = 44.dp, height = 42.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (isPinned) Color(0xFFF59E0B) else Color(0xFF16A34A))
+                                .clip(AppShapes.Medium)
+                                .background(if (isPinned) ledgerColors.warning else MaterialTheme.colorScheme.primary)
                                 .clickable {
-                                    AppHaptics.performConfirm(view)
+                                    AppHaptics.light(view)
                                     offsetX = 0f
                                     onPin()
                                 },
@@ -334,7 +361,7 @@ fun SwipeRevealRow(
                             Icon(
                                 imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                                 contentDescription = if (isPinned) "Unpin" else "Pin",
-                                tint = Color.White,
+                                tint = if (isPinned) Color.White else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -344,16 +371,16 @@ fun SwipeRevealRow(
                         Box(
                             modifier = Modifier
                                 .size(width = 64.dp, height = 42.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(AppShapes.Medium)
                                 .background(DebitRed)
                                 .clickable {
-                                    AppHaptics.performTap(view)
+                                    AppHaptics.light(view)
                                     offsetX = 0f
                                     onQuickSale()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("+ Sale", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("+ Sale", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -361,16 +388,16 @@ fun SwipeRevealRow(
                         Box(
                             modifier = Modifier
                                 .size(width = 62.dp, height = 42.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(AppShapes.Medium)
                                 .background(CreditGreen)
                                 .clickable {
-                                    AppHaptics.performTap(view)
+                                    AppHaptics.light(view)
                                     offsetX = 0f
                                     onQuickDeposit()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("+ Got", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("+ Got", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -383,8 +410,8 @@ fun SwipeRevealRow(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
-                        if (isDark) Color(0xFF2A1215) else Color(0xFFFEF2F2),
-                        RoundedCornerShape(14.dp)
+                        ledgerColors.debitContainer,
+                        AppShapes.Large
                     )
                     .padding(end = 10.dp),
                 contentAlignment = Alignment.CenterEnd
@@ -397,10 +424,10 @@ fun SwipeRevealRow(
                         Box(
                             modifier = Modifier
                                 .size(width = 68.dp, height = 42.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(Color(0xFF0EA5E9))
+                                .clip(AppShapes.Medium)
+                                .background(MaterialTheme.colorScheme.primary)
                                 .clickable {
-                                    AppHaptics.performTap(view)
+                                    AppHaptics.light(view)
                                     offsetX = 0f
                                     onRemind()
                                 },
@@ -410,10 +437,10 @@ fun SwipeRevealRow(
                                 Icon(
                                     imageVector = Icons.Outlined.NotificationsActive,
                                     contentDescription = "Remind",
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(15.dp)
                                 )
-                                Text("Remind", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Remind", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -422,10 +449,10 @@ fun SwipeRevealRow(
                         Box(
                             modifier = Modifier
                                 .size(width = 52.dp, height = 42.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (isDark) Color(0xFF064E3B) else Green50)
+                                .clip(AppShapes.Medium)
+                                .background(ledgerColors.creditContainer)
                                 .clickable {
-                                    AppHaptics.performTap(view)
+                                    AppHaptics.light(view)
                                     offsetX = 0f
                                     onEdit()
                                 },
@@ -435,14 +462,16 @@ fun SwipeRevealRow(
                                 Icon(
                                     imageVector = Icons.Outlined.Edit,
                                     contentDescription = "Edit",
-                                    tint = if (isDark) Color(0xFF6EE7B7) else Green700,
+                                    tint = ledgerColors.creditStrong,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     "Edit",
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFF6EE7B7) else Green700
+                                    fontWeight = FontWeight.Medium,
+                                    color = ledgerColors.creditStrong,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -451,10 +480,10 @@ fun SwipeRevealRow(
                     Box(
                         modifier = Modifier
                             .size(width = 44.dp, height = 42.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(Color(0xFFEF4444))
+                            .clip(AppShapes.Medium)
+                            .background(DebitRed)
                             .clickable {
-                                AppHaptics.performConfirm(view)
+                                AppHaptics.medium(view)
                                 offsetX = 0f
                                 onDelete()
                             },
@@ -483,7 +512,7 @@ fun SwipeRevealRow(
                         val newOffset = (offsetX + delta).coerceIn(minBound, maxBound)
                         offsetX = newOffset
                         if ((newOffset <= -triggerThresholdPx || (canSwipeRight && newOffset >= triggerThresholdPx)) && !hasTriggeredHaptic) {
-                            AppHaptics.performSwipeThreshold(view)
+                            AppHaptics.medium(view)
                             hasTriggeredHaptic = true
                         } else if (newOffset > -triggerThresholdPx && newOffset < triggerThresholdPx && hasTriggeredHaptic) {
                             hasTriggeredHaptic = false
@@ -516,7 +545,6 @@ fun SwipeRevealRow(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
-                            AppHaptics.performTap(view)
                             offsetX = 0f
                             hasTriggeredHaptic = false
                         }
@@ -546,40 +574,39 @@ fun UnifiedToastBanner(
     val lowerMsg = remember(message) { message.lowercase() }
     val resolvedAccent = accentColor ?: remember(lowerMsg) {
         when {
-            lowerMsg.contains("error") || lowerMsg.contains("fail") || lowerMsg.contains("invalid") || lowerMsg.contains("cannot") -> Color(0xFFF87171)
-            lowerMsg.contains("delet") || lowerMsg.contains("remov") || lowerMsg.contains("trash") -> Color(0xFFFBBF24)
-            lowerMsg.contains("pin") -> Color(0xFF34D399)
-            lowerMsg.contains("sync") || lowerMsg.contains("cloud") || lowerMsg.contains("backup") || lowerMsg.contains("export") -> Color(0xFF38BDF8)
-            else -> Color(0xFF34D399)
+            lowerMsg.contains("error") || lowerMsg.contains("fail") || lowerMsg.contains("invalid") || lowerMsg.contains("cannot") -> DebitRedStrongDark
+            lowerMsg.contains("delet") || lowerMsg.contains("remov") || lowerMsg.contains("trash") -> WarningAmberStrongDark
+            else -> Green300
         }
     }
 
     val resolvedIcon = leadingIcon ?: remember(lowerMsg) {
         when {
-            lowerMsg.contains("error") || lowerMsg.contains("fail") || lowerMsg.contains("invalid") || lowerMsg.contains("cannot") -> Icons.Filled.ErrorOutline
-            lowerMsg.contains("pin") -> Icons.Filled.PushPin
-            lowerMsg.contains("sync") || lowerMsg.contains("cloud") || lowerMsg.contains("backup") -> Icons.Filled.CloudDone
-            lowerMsg.contains("delet") || lowerMsg.contains("remov") -> Icons.Filled.Info
-            else -> Icons.Filled.CheckCircle
+            lowerMsg.contains("error") || lowerMsg.contains("fail") || lowerMsg.contains("invalid") || lowerMsg.contains("cannot") -> Icons.Outlined.ErrorOutline
+            lowerMsg.contains("pin") -> Icons.Outlined.PushPin
+            lowerMsg.contains("sync") || lowerMsg.contains("cloud") || lowerMsg.contains("backup") -> Icons.Outlined.CloudDone
+            lowerMsg.contains("delet") || lowerMsg.contains("remov") -> Icons.Outlined.Info
+            else -> Icons.Outlined.CheckCircle
         }
     }
 
-    val containerBg = if (isDark) Color(0xFF22252A) else Color(0xFF18181B)
-    val borderColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.10f)
+    val containerBg = if (isDark) DarkSurfaceVariant else DarkSurface
+    val borderColor = Color.White.copy(alpha = 0.08f)
 
     Surface(
         modifier = modifier
             .widthIn(min = 280.dp, max = 420.dp)
             .fillMaxWidth()
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(16.dp),
-                spotColor = Color.Black.copy(alpha = 0.35f)
+            .softCardShadow(
+                isDark = isDark,
+                shape = AppShapes.Large,
+                elevation = CardElevations.Floating
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = AppShapes.Large,
         color = containerBg,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 6.dp
+        border = BorderStroke(0.5.dp, borderColor),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -622,20 +649,20 @@ fun UnifiedToastBanner(
             // Optional Right Action Pill Button (e.g., Undo)
             if (!actionLabel.isNullOrBlank() && onActionClick != null) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShapes.Small,
                     color = resolvedAccent.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, resolvedAccent.copy(alpha = 0.35f)),
+                    border = BorderStroke(0.5.dp, resolvedAccent.copy(alpha = 0.35f)),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(AppShapes.Small)
                         .clickable {
-                            AppHaptics.performConfirm(view)
+                            AppHaptics.light(view)
                             onActionClick()
                         }
                 ) {
                     Text(
                         text = actionLabel,
                         color = resolvedAccent,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )

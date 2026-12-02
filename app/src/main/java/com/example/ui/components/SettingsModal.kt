@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,6 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
+import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.HairlineDivider
+import com.example.ui.theme.restingCardBorder
+import com.example.ui.theme.softCardShadow
 
 /**
  * Shared frosted iOS-style SettingsModal wrapper ensuring pixel-perfect consistency
@@ -67,7 +73,8 @@ fun SettingsModal(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            // Modal Card container with spring physics
+            val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
+            // Modal Card container with spring physics (Level 2 in dark mode, pure white in light)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
@@ -78,18 +85,16 @@ fun SettingsModal(
                         indication = null,
                         onClick = {} // Consume clicks inside card
                     )
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = RoundedCornerShape(22.dp),
-                        ambientColor = Color(0x18000000),
-                        spotColor = Color(0x30000000)
+                    .softCardShadow(
+                        isDark = isDark,
+                        shape = AppShapes.XLarge,
+                        elevation = CardElevations.Modal
                     ),
-                shape = RoundedCornerShape(22.dp),
-                color = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-                )
+                shape = AppShapes.XLarge,
+                color = com.example.ui.theme.elevatedSurfaceColor(isDark),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
+                border = restingCardBorder(isDark = isDark)
             ) {
                 Column(
                     modifier = Modifier
@@ -114,7 +119,7 @@ fun SettingsModal(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .background(
-                                            if (isDark) Color(0xFF132A1C) else Color(0xFFEAF6ED),
+                                            ledgerColors.creditContainer,
                                             CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
@@ -122,7 +127,7 @@ fun SettingsModal(
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = null,
-                                        tint = if (isDark) Color(0xFF4CAF6E) else Color(0xFF379358),
+                                        tint = ledgerColors.creditStrong,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -131,11 +136,11 @@ fun SettingsModal(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 17.sp,
                                     letterSpacing = (-0.3).sp
                                 ),
-                                color = if (isDark) Color(0xFFF4F4F5) else Color(0xFF1C1C1E)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
@@ -153,26 +158,23 @@ fun SettingsModal(
                                     .size(34.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+                                        if (isDark) ledgerColors.surfaceLevel3 else MaterialTheme.colorScheme.surfaceVariant
                                     )
                                     .clickable(onClick = onDismissRequest)
                                     .testTag("settings_modal_close_btn"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = "Close",
-                                    tint = if (isDark) Color(0xFFA1A1AA) else Color(0xFF8E8E93),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(
-                        color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA),
-                        thickness = 0.5.dp
-                    )
+                    HairlineDivider()
 
                     Spacer(modifier = Modifier.height(14.dp))
 

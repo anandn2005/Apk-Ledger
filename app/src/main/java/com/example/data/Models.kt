@@ -57,7 +57,8 @@ enum class TransactionType {
     indices = [
         Index(value = ["customerId"]),
         Index(value = ["date"]),
-        Index(value = ["type"])
+        Index(value = ["type"]),
+        Index(value = ["isArchived"])
     ]
 )
 data class TransactionEntity(
@@ -77,7 +78,9 @@ data class TransactionEntity(
     val subtotal: Double = 0.0,
     val dueDate: Long = 0L,
     val isMerged: Boolean = false,
-    val mergedChildrenJson: String = "[]"
+    val mergedChildrenJson: String = "[]",
+    val isArchived: Boolean = false,
+    val archivedAt: Long = 0L
 ) {
     @delegate:androidx.room.Ignore
     val mergedChildren: List<TransactionEntity> by lazy(LazyThreadSafetyMode.PUBLICATION) {

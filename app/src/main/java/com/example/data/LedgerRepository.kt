@@ -26,6 +26,12 @@ data class DailyClosingSummary(
     val formattedShareText: String
 )
 
+sealed class ArchiveLedgerResult {
+    data class Success(val archivedTransactions: List<TransactionEntity>) : ArchiveLedgerResult()
+    data class NonZeroBalance(val currentBalance: Double) : ArchiveLedgerResult()
+    object NoActiveTransactions : ArchiveLedgerResult()
+}
+
 class LedgerRepository(
     private val dao: LedgerDao,
     var syncManager: FirestoreSyncManager? = null
@@ -144,6 +150,16 @@ class LedgerRepository(
 
     fun getTransactionsForCustomer(customerId: String): Flow<List<TransactionEntity>> {
         return dao.getTransactionsForCustomer(customerId)
+    }
+
+    fun getArchivedTransactionsForCustomer(customerId: String): Flow<List<TransactionEntity>> {
+        return dao.getArchivedTransactionsForCustomer(customerId).distinctUntilChanged()
+    }
+
+    suspend fun getAllTransactionsIncludingArchived(): List<TransactionEntity> {
+        return withContext(Dispatchers.IO) {
+            dao.getAllTransactionsList()
+        }
     }
 
     suspend fun getCustomerById(id: String): CustomerEntity? {
@@ -382,6 +398,65 @@ class LedgerRepository(
                 insertTxns = restoredChildren
             )
             restoredChildren
+        }
+    }
+
+    /**
+     * Moves all active transactions for [customerId] into read-only archived history
+     * inside ONE Room @Transaction. Allowed only when the customer's active net balance is ₹0.
+     * Never deletes data.
+     */
+    suspend fun archiveCustomerLedger(customerId: String): ArchiveLedgerResult {
+        return withContext(Dispatchers.IO) {
+            val active = dao.getActiveTransactionsForCustomerList(customerId)
+            if (active.isEmpty()) {
+                return@withContext ArchiveLedgerResult.NoActiveTransactions
+            }
+            val currentBalance = TransactionMergeHelper.computeReceivableBalance(active)
+            if (kotlin.math.abs(currentBalance) > 0.005) {
+                return@withContext ArchiveLedgerResult.NonZeroBalance(currentBalance)
+            }
+
+            val now = System.currentTimeMillis()
+            val archived = dao.archiveCustomerActiveTransactions(
+                customerId = customerId,
+                archivedAt = now,
+                updatedAt = now
+            )
+
+            val summaryJson = JSONObject().apply {
+                put("type", "ARCHIVE_CUSTOMER_LEDGER")
+                put("customerId", customerId)
+                put("archivedCount", archived.size)
+                put("archivedAt", now)
+            }.toString()
+
+            dao.insertAuditLog(
+                AuditLogEntity(
+                    actionType = "ARCHIVE_CUSTOMER_LEDGER",
+                    title = "Archived ${archived.size} entries (Clear & start fresh)",
+                    description = "Customer ledger cleared at ₹0 balance",
+                    detailsJson = summaryJson
+                )
+            )
+
+            syncManager?.pushTransactionsBatch(archived)
+            ArchiveLedgerResult.Success(archived)
+        }
+    }
+
+    /**
+     * Restores previously archived transactions back into the active ledger in ONE Room @Transaction.
+     */
+    suspend fun undoArchiveCustomerLedger(archivedIds: List<String>): List<TransactionEntity> {
+        if (archivedIds.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val restored = dao.restoreArchivedTransactions(archivedIds, now)
+            if (restored.isNotEmpty()) {
+                syncManager?.pushTransactionsBatch(restored)
+            }
+            restored
         }
     }
 
@@ -1008,6 +1083,8 @@ class LedgerRepository(
                 obj.put("status", t.status)
                 obj.put("isMerged", t.isMerged)
                 obj.put("mergedChildrenJson", t.mergedChildrenJson)
+                obj.put("isArchived", t.isArchived)
+                obj.put("archivedAt", t.archivedAt)
                 txnArray.put(obj)
             }
             root.put("transactions", txnArray)
@@ -1145,7 +1222,9 @@ class LedgerRepository(
                                     paymentMethod = paymentMethod,
                                     status = obj.optString("status", "COMPLETED"),
                                     isMerged = isMerged,
-                                    mergedChildrenJson = obj.optString("mergedChildrenJson", "[]")
+                                    mergedChildrenJson = obj.optString("mergedChildrenJson", "[]"),
+                                    isArchived = obj.optBoolean("isArchived", false),
+                                    archivedAt = obj.optLong("archivedAt", 0L)
                                 )
                             )
                         }

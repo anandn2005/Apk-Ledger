@@ -8,133 +8,138 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Clean, modern, geometric sans-serif font family matching the reference design
-val PoppinsFontFamily = FontFamily(
-    Font(R.font.poppins_regular, FontWeight.Normal),
-    Font(R.font.poppins_medium, FontWeight.Medium),
-    Font(R.font.poppins_semibold, FontWeight.SemiBold),
-    Font(R.font.poppins_bold, FontWeight.Bold)
+/**
+ * Neutral iOS-like grotesque font family (Inter) bundled locally with Latin + Cyrillic
+ * coverage and OpenType tabular numerals ("tnum").
+ *
+ * Scripts outside Inter (Hindi Devanagari, Simplified Chinese) automatically fall back
+ * to Android system fonts (Noto Sans Devanagari / Noto Sans CJK) with generous line
+ * heights configured below so ascenders, descenders, and vowel matras never clip.
+ *
+ * To roll back to the previous typeface, swap [AppFontFamily] below to reference the
+ * preserved res/font/poppins_*.ttf files.
+ */
+val InterFontFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold)
 )
 
-// Global Typography configured strictly following the reference weight hierarchy:
-// - Semi-Bold for main headings & person titles
-// - Medium / Regular for subtitles and body content
-val Typography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 57.sp,
-        lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp
-    ),
-    displayMedium = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 45.sp,
-        lineHeight = 52.sp,
-        letterSpacing = 0.sp
-    ),
-    displaySmall = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 36.sp,
-        lineHeight = 44.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = PoppinsFontFamily,
+/** Single-line switch for the app-wide typeface. */
+val AppFontFamily: FontFamily = InterFontFamily
+
+/**
+ * Named iOS-like semantic text styles using Normal, Medium, and SemiBold weights only
+ * and sp units throughout. Line heights include comfortable headroom for Devanagari and CJK.
+ */
+object IosTextStyles {
+    val LargeTitle = TextStyle(
+        fontFamily = AppFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
-        lineHeight = 40.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
-        letterSpacing = 0.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = PoppinsFontFamily,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.4).sp
+    )
+
+    val Title = TextStyle(
+        fontFamily = AppFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = PoppinsFontFamily,
+        letterSpacing = (-0.2).sp
+    )
+
+    val Headline = TextStyle(
+        fontFamily = AppFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
+        fontSize = 17.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.15.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = PoppinsFontFamily,
+        letterSpacing = (-0.1).sp
+    )
+
+    val Body = TextStyle(
+        fontFamily = AppFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.25.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.2.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.3.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = PoppinsFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
     )
+
+    val Callout = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.sp
+    )
+
+    val Subhead = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
+    )
+
+    val Footnote = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.sp
+    )
+
+    val Caption = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.sp
+    )
+}
+
+/**
+ * Global Material 3 Typography mapped cleanly to the iOS-like scale.
+ * Uses only Normal, Medium, and SemiBold weights (no Bold or heavier in the scale).
+ */
+val Typography = Typography(
+    displayLarge = IosTextStyles.LargeTitle,
+    displayMedium = IosTextStyles.LargeTitle,
+    displaySmall = IosTextStyles.LargeTitle,
+    headlineLarge = IosTextStyles.LargeTitle,
+    headlineMedium = IosTextStyles.Title,
+    headlineSmall = IosTextStyles.Title,
+    titleLarge = IosTextStyles.Title,
+    titleMedium = IosTextStyles.Headline,
+    titleSmall = IosTextStyles.Subhead,
+    bodyLarge = IosTextStyles.Body,
+    bodyMedium = IosTextStyles.Callout,
+    bodySmall = IosTextStyles.Footnote,
+    labelLarge = IosTextStyles.Subhead,
+    labelMedium = IosTextStyles.Caption,
+    labelSmall = IosTextStyles.Caption
 )
 
 /**
- * Tabular number OpenType feature tag ("tnum") ensures identical digit widths
- * across all numerical values (Amounts, Dashboard Totals, Quantities), aligning
- * vertically on decimal points and eliminating jagged financial lists.
+ * OpenType tabular numerals ("tnum") feature tag ensuring uniform digit advance widths
+ * across all currency amounts, balances, quantities, rates, counts, and timestamps.
  */
 const val TabularFiguresFeature = "tnum"
 
+/**
+ * Shared tabular-digit text style for money amounts, balances, quantities, rates, counts,
+ * and date/time numbers.
+ */
+val AmountTextStyle = TextStyle(
+    fontFamily = AppFontFamily,
+    fontFeatureSettings = TabularFiguresFeature
+)
+
+/** Applies OpenType tabular numerals ("tnum") to any [TextStyle]. */
 fun TextStyle.tabularNumbers(): TextStyle = this.copy(
     fontFeatureSettings = TabularFiguresFeature
 )
 
+/** Shared helper applying fixed-width tabular digits ("tnum") to a base style. */
+fun amountTextStyle(base: TextStyle): TextStyle = base.tabularNumbers()

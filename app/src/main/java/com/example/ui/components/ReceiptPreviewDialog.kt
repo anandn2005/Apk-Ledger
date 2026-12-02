@@ -12,10 +12,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,6 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.AmountTextStyle
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
+import com.example.ui.theme.softCardShadow
 import com.example.ui.utils.ReceiptData
 import com.example.ui.utils.ReceiptGenerator
 import java.text.SimpleDateFormat
@@ -104,27 +107,25 @@ fun ReceiptPreviewDialog(
             dismissOnBackPress = true
         )
     ) {
-        var animateIn by remember { mutableStateOf(false) }
+        val reducedMotion = LocalReducedMotion.current
+        var animateIn by remember { mutableStateOf(reducedMotion) }
         LaunchedEffect(Unit) {
             animateIn = true
         }
 
-        val scale by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (animateIn) 1.0f else 0.90f,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                stiffness = 360f
-            ),
+        val scaleState = androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (animateIn) 1.0f else 0.94f,
+            animationSpec = AppMotion.navigationSpec(reducedMotion),
             label = "receiptModalScale"
         )
-        val alpha by androidx.compose.animation.core.animateFloatAsState(
+        val alphaState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (animateIn) 1.0f else 0.0f,
-            animationSpec = androidx.compose.animation.core.tween(180),
+            animationSpec = AppMotion.fadeInSpec(reducedMotion, 180),
             label = "receiptModalAlpha"
         )
         val scrimAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (animateIn) 0.78f else 0.0f,
-            animationSpec = androidx.compose.animation.core.tween(200),
+            animationSpec = AppMotion.fadeInSpec(reducedMotion, 180),
             label = "receiptScrimAlpha"
         )
 
@@ -140,9 +141,10 @@ fun ReceiptPreviewDialog(
                     .fillMaxWidth()
                     .widthIn(max = 440.dp)
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
+                        val s = scaleState.value
+                        scaleX = s
+                        scaleY = s
+                        this.alpha = alphaState.value
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -158,12 +160,12 @@ fun ReceiptPreviewDialog(
                         Text(
                             text = "Receipt Viewer",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                         Text(
                             text = "#${receipt.receiptNumber}",
-                            fontSize = 11.sp,
+                            style = AmountTextStyle.copy(fontSize = 11.sp),
                             color = Color.White.copy(alpha = 0.7f)
                         )
                     }
@@ -177,7 +179,7 @@ fun ReceiptPreviewDialog(
                             .testTag("dismiss_receipt_dialog")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = "Close",
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
@@ -204,10 +206,10 @@ fun ReceiptPreviewDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(sourceAspectRatio)
-                                .clip(RoundedCornerShape(18.dp))
+                                .softCardShadow(isDark = false, shape = AppShapes.Large, elevation = CardElevations.Modal)
+                                .clip(AppShapes.Large)
                                 .background(Color.White)
-                                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(18.dp))
-                                .shadow(12.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x15000000), spotColor = Color(0x25000000))
+                                .border(0.5.dp, com.example.ui.theme.BorderOutline, AppShapes.Large)
                                 .clickable { isFullScreenLightbox = true },
                             contentAlignment = Alignment.Center
                         ) {
@@ -243,7 +245,7 @@ fun ReceiptPreviewDialog(
                                 .fillMaxWidth()
                                 .height(46.dp)
                                 .testTag("receipt_record_payment_button"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = com.example.ui.theme.CreditGreen,
                                 contentColor = Color.White
@@ -251,7 +253,7 @@ fun ReceiptPreviewDialog(
                         ) {
                             Text(
                                 text = "Record Payment Received",
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 maxLines = 1
                             )
@@ -272,7 +274,7 @@ fun ReceiptPreviewDialog(
                                 .weight(1.15f)
                                 .height(50.dp)
                                 .testTag("whatsapp_receipt_button"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF25D366),
                                 contentColor = Color.White
@@ -280,16 +282,17 @@ fun ReceiptPreviewDialog(
                             contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Share,
+                                imageVector = Icons.Outlined.Share,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "WhatsApp",
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -302,24 +305,25 @@ fun ReceiptPreviewDialog(
                                 .weight(0.95f)
                                 .height(50.dp)
                                 .testTag("pdf_receipt_button"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1E293B),
+                                containerColor = com.example.ui.theme.DarkSurfaceVariant,
                                 contentColor = Color.White
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Receipt,
+                                imageVector = Icons.Outlined.Receipt,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = "PDF",
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -332,25 +336,26 @@ fun ReceiptPreviewDialog(
                                 .weight(1f)
                                 .height(50.dp)
                                 .testTag("share_receipt_button"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = Color(0xFF0F172A)
+                                contentColor = com.example.ui.theme.TextPrimary
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Share,
+                                imageVector = Icons.Outlined.Share,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = "Image",
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -390,8 +395,10 @@ fun ReceiptPreviewDialog(
                         Text(
                             text = "Receipt #${receipt.receiptNumber}",
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            style = AmountTextStyle.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp
+                            )
                         )
                         IconButton(
                             onClick = { isFullScreenLightbox = false },
@@ -400,7 +407,7 @@ fun ReceiptPreviewDialog(
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.2f))
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                            Icon(Icons.Outlined.Close, contentDescription = "Close", tint = Color.White)
                         }
                     }
 
@@ -417,7 +424,7 @@ fun ReceiptPreviewDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(sourceAspectRatio)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(AppShapes.Medium)
                                 .background(Color.White),
                             contentAlignment = Alignment.Center
                         ) {
@@ -439,15 +446,15 @@ fun ReceiptPreviewDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = AppShapes.Large,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
-                            contentColor = Color(0xFF0F172A)
+                            contentColor = com.example.ui.theme.TextPrimary
                         )
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Share This Receipt", fontWeight = FontWeight.Bold)
+                        Text("Share This Receipt", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

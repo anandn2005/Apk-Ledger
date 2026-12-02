@@ -42,16 +42,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.PeopleOutline
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import com.example.ui.AppHaptics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,7 +91,12 @@ import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.CompositingStrategy
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
+import com.example.ui.theme.HairlineDivider
+import com.example.ui.theme.InsetGroup
 import com.example.ui.theme.SpringMotion
+import com.example.ui.theme.softCardShadow
 
 @Immutable
 data class NavigationTabItem(
@@ -155,8 +164,9 @@ fun FloatingPillNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val view = LocalView.current
     val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = LocalReducedMotion.current
     val darkActive = isDarkMode
     val currentLang = com.example.ui.i18n.LocalAppLanguage.current
 
@@ -189,33 +199,16 @@ fun FloatingPillNavigationBar(
         }
     }
 
-    // Reflective Specular Rim: Fine 1.dp gradient border memoized by theme
+    // Translucent hairline rim (0.5dp) using shared specular border helper
     val specularRimBorder = remember(darkActive) {
         BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colors = if (darkActive) {
-                    listOf(
-                        Color.White.copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.08f)
-                    )
-                } else {
-                    listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        Color.White.copy(alpha = 0.30f)
-                    )
-                }
-            )
+            width = 0.5.dp,
+            brush = getGlassSpecularBorderBrush(darkActive)
         )
     }
 
-    // High-performance frosted translucent color overlay (Color(0xF2FFFFFF) Light / Color(0xF0121212) Dark)
-    // with static diffuse shadow — zero dynamic backdrop blur recalculation during scroll
-    val containerColor = if (darkActive) {
-        Color(0xF0121212)
-    } else {
-        Color(0xF2FFFFFF)
-    }
+    // Translucent surface (0.90 alpha light / 0.92 alpha dark) without blur library
+    val containerColor = getGlassSurfaceColor(isDarkMode = darkActive)
 
     Surface(
         modifier = modifier
@@ -223,11 +216,10 @@ fun FloatingPillNavigationBar(
                 compositingStrategy = CompositingStrategy.Offscreen
                 translationX = bounceX.value
             }
-            .shadow(
-                elevation = if (darkActive) 6.dp else 4.dp,
+            .softCardShadow(
+                isDark = darkActive,
                 shape = CircleShape,
-                spotColor = if (darkActive) Color.Black.copy(alpha = 0.55f) else Color(0x240F172A),
-                ambientColor = if (darkActive) Color.Black.copy(alpha = 0.35f) else Color(0x140F172A)
+                elevation = CardElevations.Floating
             )
             .border(
                 border = specularRimBorder,
@@ -243,18 +235,15 @@ fun FloatingPillNavigationBar(
                             coroutineScope.launch {
                                 bounceX.animateTo(
                                     targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow
-                                    )
+                                    animationSpec = AppMotion.standardSpec(reducedMotion)
                                 )
                             }
                         } else {
                             if (dragAccumulator < -thresholdPx && selectedTab < tabs.lastIndex) {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                AppHaptics.light(view)
                                 onTabSelected(selectedTab + 1)
                             } else if (dragAccumulator > thresholdPx && selectedTab > 0) {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                AppHaptics.light(view)
                                 onTabSelected(selectedTab - 1)
                             }
                         }
@@ -265,10 +254,7 @@ fun FloatingPillNavigationBar(
                             coroutineScope.launch {
                                 bounceX.animateTo(
                                     targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow
-                                    )
+                                    animationSpec = AppMotion.standardSpec(reducedMotion)
                                 )
                             }
                         }
@@ -295,23 +281,20 @@ fun FloatingPillNavigationBar(
         color = containerColor,
         shape = CircleShape
     ) {
-        val activeBgColor = if (darkActive) Color(0xFF132A1C) else Color(0xFFEAF6ED)
-        val activeBorder = if (darkActive) {
-            BorderStroke(1.dp, Color(0xFF4CAF6E).copy(alpha = 0.38f))
-        } else {
-            BorderStroke(1.dp, Color(0xFF379358).copy(alpha = 0.32f))
-        }
-        val activeColor = if (darkActive) Color(0xFF4CAF6E) else Color(0xFF379358)
-        val inactiveColor = if (darkActive) Color(0xFFA1A1AA) else Color(0xFF8E8E93)
+        val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
+        val activeBgColor = ledgerColors.creditContainer
+        val activeBorder = BorderStroke(
+            0.5.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = if (darkActive) 0.30f else 0.28f)
+        )
+        val activeColor = ledgerColors.creditStrong
+        val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-        // Liquid sliding active pill horizontal offset (each preceding inactive tab is inactiveTabWidth + 2.dp gap)
-        val targetPillOffset = (inactiveTabWidth + 2.dp) * visualActiveTab
-        val animatedPillOffset by animateDpAsState(
-            targetValue = targetPillOffset,
-            animationSpec = spring(
-                dampingRatio = 0.72f,
-                stiffness = 420f
-            ),
+        // Liquid sliding active pill horizontal offset (animated in GPU graphicsLayer, zero layout recomposition)
+        val targetPillOffsetPx = with(density) { ((inactiveTabWidth + 2.dp) * visualActiveTab).toPx() }
+        val animatedPillOffsetPx = animateFloatAsState(
+            targetValue = targetPillOffsetPx,
+            animationSpec = AppMotion.standardSpec(reducedMotion),
             label = "liquidPillOffset"
         )
 
@@ -323,7 +306,9 @@ fun FloatingPillNavigationBar(
             // Gliding Liquid Pill Indicator
             Box(
                 modifier = Modifier
-                    .offset(x = animatedPillOffset)
+                    .graphicsLayer {
+                        translationX = animatedPillOffsetPx.value
+                    }
                     .width(activeTabWidth)
                     .height(tabSlotHeight)
                     .clip(CircleShape)
@@ -342,34 +327,31 @@ fun FloatingPillNavigationBar(
                     val targetWidth = if (isSelected) activeTabWidth else inactiveTabWidth
                     val animatedWidth by animateDpAsState(
                         targetValue = targetWidth,
-                        animationSpec = spring(
-                            dampingRatio = 0.74f,
-                            stiffness = 420f
-                        ),
+                        animationSpec = AppMotion.standardDpSpec(reducedMotion),
                         label = "tabWidth_${tab.title}"
                     )
 
                     val interactionSource = remember { MutableInteractionSource() }
                     val isPressed by interactionSource.collectIsPressedAsState()
-                    val tabScale by animateFloatAsState(
+                    val tabScale = animateFloatAsState(
                         targetValue = when {
-                            isPressed -> 0.90f
+                            isPressed -> 0.93f
                             isSelected -> 1.0f
                             else -> 0.98f
                         },
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f),
+                        animationSpec = AppMotion.pressSpec(reducedMotion),
                         label = "tabPressScale"
                     )
 
-                    val iconPopScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.12f else 1.0f,
-                        animationSpec = spring(dampingRatio = 0.55f, stiffness = 460f),
+                    val iconPopScale = animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 1.0f,
+                        animationSpec = AppMotion.standardSpec(reducedMotion),
                         label = "iconPopScale_${tab.title}"
                     )
 
-                    val iconLiftY by animateFloatAsState(
+                    val iconLiftY = animateFloatAsState(
                         targetValue = if (isSelected) -1.5f else 0f,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                        animationSpec = AppMotion.standardSpec(reducedMotion),
                         label = "iconLiftY_${tab.title}"
                     )
 
@@ -378,8 +360,9 @@ fun FloatingPillNavigationBar(
                             .width(animatedWidth)
                             .height(tabSlotHeight)
                             .graphicsLayer {
-                                scaleX = tabScale
-                                scaleY = tabScale
+                                val s = tabScale.value
+                                scaleX = s
+                                scaleY = s
                             }
                             .clip(CircleShape)
                             .clickable(
@@ -387,7 +370,7 @@ fun FloatingPillNavigationBar(
                                 indication = null
                             ) {
                                 if (selectedTab != index) {
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    AppHaptics.light(view)
                                     onTabSelected(index)
                                 }
                             },
@@ -405,19 +388,21 @@ fun FloatingPillNavigationBar(
                                 modifier = Modifier
                                     .size(20.dp)
                                     .graphicsLayer {
-                                        scaleX = iconPopScale
-                                        scaleY = iconPopScale
-                                        translationY = iconLiftY
+                                        val s = iconPopScale.value
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = iconLiftY.value
                                     }
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.title,
                                 fontSize = 10.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isSelected) activeColor else inactiveColor,
                                 maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Clip
+                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -441,58 +426,49 @@ fun ContextualActionFab(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val view = LocalView.current
+    val reducedMotion = LocalReducedMotion.current
     val darkActive = isDarkMode
 
-    // Tactile micro-interaction: scale(0.88) with spring bounce
-    val fabScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else if (isExpanded) 1.05f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = 0.56f,
-            stiffness = 480f
-        ),
+    // Tactile micro-interaction: scale(0.92) with AppMotion.Press spring
+    val fabScale = animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else if (isExpanded) 1.04f else 1.0f,
+        animationSpec = AppMotion.pressSpec(reducedMotion),
         label = "appleFabTactileScale"
     )
 
     // Rotation angle for FAB '+' icon when speed dial is expanded or tab changes
-    val rotationAngle by animateFloatAsState(
+    val rotationAngle = animateFloatAsState(
         targetValue = if (isExpanded && activeTab != 3) 135f else (activeTab * 90f),
-        animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = 380f
-        ),
+        animationSpec = AppMotion.standardSpec(reducedMotion),
         label = "fabRotation"
     )
 
-    // Specular border for FAB
+    // Subtle 0.5dp rim for FAB (faint 8% white border in dark mode)
     val fabSpecularBorder = BorderStroke(
-        1.dp,
-        if (darkActive) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.65f)
+        0.5.dp,
+        if (darkActive) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
     )
 
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = fabScale
-                scaleY = fabScale
+                val s = fabScale.value
+                scaleX = s
+                scaleY = s
             }
             .size(50.dp)
-            .shadow(
-                elevation = if (isExpanded) 8.dp else 4.dp,
+            .softCardShadow(
+                isDark = darkActive,
                 shape = CircleShape,
-                spotColor = StatusEmerald.copy(alpha = 0.38f)
+                elevation = CardElevations.Floating
             )
             .border(
                 border = fabSpecularBorder,
                 shape = CircleShape
             )
             .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF43A867),
-                        StatusEmerald
-                    )
-                ),
+                color = MaterialTheme.colorScheme.primary,
                 shape = CircleShape
             )
             .clip(CircleShape)
@@ -500,7 +476,7 @@ fun ContextualActionFab(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    AppHaptics.light(view)
                     onClick()
                 }
             )
@@ -508,13 +484,13 @@ fun ContextualActionFab(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Default.Add,
+            imageVector = Icons.Outlined.Add,
             contentDescription = "Quick Add Action",
-            tint = Color.White,
+            tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
                 .size(24.dp)
                 .graphicsLayer {
-                    rotationZ = rotationAngle
+                    rotationZ = rotationAngle.value
                 }
         )
     }
@@ -534,24 +510,9 @@ fun AddTransactionOrPersonSheet(
 ) {
     BackHandler { onDismiss() }
 
-    ModalBottomSheet(
+    LedgerSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { false }
-        ),
-        containerColor = MaterialTheme.colorScheme.surface,
-        scrimColor = Color.Black.copy(alpha = 0.45f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Surface(
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                shape = CircleShape
-            ) {
-                Box(modifier = Modifier.size(width = 40.dp, height = 4.dp))
-            }
-        }
+        containerColor = com.example.ui.theme.elevatedSurfaceColor()
     ) {
         Column(
             modifier = Modifier
@@ -562,7 +523,7 @@ fun AddTransactionOrPersonSheet(
             Text(
                 text = "Add Entry",
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.5).sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
@@ -570,19 +531,23 @@ fun AddTransactionOrPersonSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Option 1: Record Transaction / Payment
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onAddTransaction()
-                },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                modifier = Modifier.fillMaxWidth()
+            InsetGroup(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
             ) {
+                // Option 1: Record Transaction / Payment
+                val txnOptionInteraction = remember { MutableInteractionSource() }
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardPressScale(interactionSource = txnOptionInteraction)
+                        .clickable(
+                            interactionSource = txnOptionInteraction,
+                            indication = null
+                        ) {
+                            onDismiss()
+                            onAddTransaction()
+                        }
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -592,7 +557,7 @@ fun AddTransactionOrPersonSheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.Receipt,
+                                imageVector = Icons.Outlined.Receipt,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
@@ -602,46 +567,47 @@ fun AddTransactionOrPersonSheet(
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(
                         text = "Transaction",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
-                        imageVector = Icons.Default.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                HairlineDivider(startIndent = 80.dp)
 
-            // Option 2: Add New Customer / Party
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onAddPerson()
-                },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Option 2: Add New Customer / Party
+                val personOptionInteraction = remember { MutableInteractionSource() }
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardPressScale(interactionSource = personOptionInteraction)
+                        .clickable(
+                            interactionSource = personOptionInteraction,
+                            indication = null
+                        ) {
+                            onDismiss()
+                            onAddPerson()
+                        }
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFFDCFCE7), // Soft emerald tint
+                        color = ledgerColors.creditContainer,
                         modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.PersonAdd,
+                                imageVector = Icons.Outlined.PersonAdd,
                                 contentDescription = null,
-                                tint = Color(0xFF16A34A),
+                                tint = ledgerColors.creditStrong,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -649,34 +615,34 @@ fun AddTransactionOrPersonSheet(
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(
                         text = "Customer",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
-                        imageVector = Icons.Default.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                HairlineDivider(startIndent = 80.dp)
 
-            // Option 3: Generate Receipt / Invoice
-            Surface(
-                onClick = {
-                    onDismiss()
-                    onGenerateReceipt()
-                },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Option 3: Generate Receipt / Invoice
+                val receiptOptionInteraction = remember { MutableInteractionSource() }
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardPressScale(interactionSource = receiptOptionInteraction)
+                        .clickable(
+                            interactionSource = receiptOptionInteraction,
+                            indication = null
+                        ) {
+                            onDismiss()
+                            onGenerateReceipt()
+                        }
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -686,7 +652,7 @@ fun AddTransactionOrPersonSheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.ReceiptLong,
+                                imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
@@ -696,12 +662,12 @@ fun AddTransactionOrPersonSheet(
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(
                         text = "Generate Receipt",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
-                        imageVector = Icons.Default.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(20.dp)

@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
@@ -57,10 +58,8 @@ import com.example.ui.Formatters
 import com.example.ui.AppHaptics
 import com.example.ui.theme.*
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.ReceiptDraftManager
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -113,7 +112,7 @@ fun LedgerOutlinedTextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    shape: androidx.compose.ui.graphics.Shape = AppShapes.Large,
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = MaterialTheme.colorScheme.onSurface,
         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -179,7 +178,7 @@ fun LedgerLedgerOutlinedTextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    shape: androidx.compose.ui.graphics.Shape = AppShapes.Large,
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = MaterialTheme.colorScheme.onSurface,
         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -286,8 +285,11 @@ fun AddCustomerDialog(
     }
 
     fun handleSave() {
-        if (name.isBlank() && businessName.isBlank()) return
-        AppHaptics.performConfirm(view)
+        if (name.isBlank() && businessName.isBlank()) {
+            AppHaptics.error(view)
+            return
+        }
+        AppHaptics.success(view)
         focusManager.clearFocus()
         keyboardController?.hide()
         val parsedBal = openingBalanceText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0
@@ -299,13 +301,10 @@ fun AddCustomerDialog(
         onDismiss()
     }
 
-    ModalBottomSheet(
+    LedgerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        scrimColor = Color.Black.copy(alpha = 0.5f)
+        containerColor = elevatedSurfaceColor()
     ) {
         Column(
             modifier = Modifier
@@ -324,7 +323,7 @@ fun AddCustomerDialog(
                 Text(
                     text = "Add Customer",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 IconButton(
@@ -332,7 +331,7 @@ fun AddCustomerDialog(
                     modifier = Modifier.size(32.dp).testTag("close_add_customer")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Outlined.Close,
                         contentDescription = "Close",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -345,16 +344,16 @@ fun AddCustomerDialog(
                 onValueChange = { name = it },
                 label = { Text("Customer Name *") },
                 placeholder = { Text("e.g. Ramesh Kumar, Sunita Verma") },
-                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingIcon = {
                     IconButton(onClick = { startVoiceInput() }) {
-                        Icon(Icons.Default.Mic, contentDescription = "Voice Input", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Mic, contentDescription = "Voice Input", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(nameFocusRequester),
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.Large,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { phoneFocusRequester.requestFocus() })
@@ -364,13 +363,14 @@ fun AddCustomerDialog(
             LedgerOutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
+                textStyle = LocalTextStyle.current.tabularNumbers(),
                 label = { Text("Phone Number (Optional)") },
                 placeholder = { Text("10-digit mobile number") },
-                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(phoneFocusRequester),
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.Large,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { handleSave() })
@@ -379,7 +379,7 @@ fun AddCustomerDialog(
             // PROGRESSIVE DISCLOSURE: Add more details toggle
             Surface(
                 onClick = { isMoreDetailsExpanded = !isMoreDetailsExpanded },
-                shape = RoundedCornerShape(12.dp),
+                shape = AppShapes.Medium,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -395,7 +395,7 @@ fun AddCustomerDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Tune,
+                            imageVector = Icons.Outlined.Tune,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -408,18 +408,27 @@ fun AddCustomerDialog(
                         )
                     }
                     Icon(
-                        imageVector = if (isMoreDetailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        imageVector = if (isMoreDetailsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            AnimatedVisibility(visible = isMoreDetailsExpanded) {
+            val detailsReducedMotion = LocalReducedMotion.current
+            AnimatedVisibility(
+                visible = isMoreDetailsExpanded,
+                enter = expandVertically(
+                    animationSpec = AppMotion.standardIntSizeSpec(detailsReducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(detailsReducedMotion)),
+                exit = shrinkVertically(
+                    animationSpec = AppMotion.standardIntSizeSpec(detailsReducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(detailsReducedMotion))
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), AppShapes.Large)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -427,10 +436,11 @@ fun AddCustomerDialog(
                     LedgerOutlinedTextField(
                         value = openingBalanceText,
                         onValueChange = { openingBalanceText = it },
+                        textStyle = LocalTextStyle.current.tabularNumbers(),
                         label = { Text("Opening Balance ($currencySymbol)") },
-                        leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
                     )
@@ -440,9 +450,9 @@ fun AddCustomerDialog(
                         value = area,
                         onValueChange = { area = it },
                         label = { Text("Area / Village (e.g. Hisampur, Kekri)") },
-                        leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                     )
@@ -452,9 +462,9 @@ fun AddCustomerDialog(
                         value = businessName,
                         onValueChange = { businessName = it },
                         label = { Text("Shop / Business Name") },
-                        leadingIcon = { Icon(Icons.Default.Store, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Outlined.Store, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                     )
@@ -464,9 +474,9 @@ fun AddCustomerDialog(
                         value = notes,
                         onValueChange = { notes = it },
                         label = { Text("Notes / Address") },
-                        leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Outlined.Notes, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         maxLines = 2,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { handleSave() })
@@ -488,7 +498,7 @@ fun AddCustomerDialog(
             Button(
                 onClick = { handleSave() },
                 enabled = name.isNotBlank() || businessName.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
+                shape = AppShapes.Large,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CreditGreen,
                     contentColor = Color.White
@@ -498,11 +508,11 @@ fun AddCustomerDialog(
                     .height(50.dp)
                     .testTag("save_customer_button")
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Save Customer",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodyLarge
                 )
             }
@@ -541,7 +551,6 @@ fun AddTransactionDialog(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val view = LocalView.current
-    val haptic = LocalHapticFeedback.current
 
     val initialCustomer = customers.find { it.customer.id == initialCustomerId }
     var customerSearchQuery by remember { mutableStateOf(initialCustomer?.customer?.name ?: "") }
@@ -587,8 +596,7 @@ fun AddTransactionDialog(
         val amt = amountText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0
         val effectiveCustId = if (selectedCustomerId.isNotBlank()) selectedCustomerId else customers.firstOrNull()?.customer?.id ?: ""
         if (effectiveCustId.isNotBlank() && amt > 0) {
-            AppHaptics.performConfirm(view)
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            AppHaptics.success(view)
 
             val parsedTs = Formatters.parseDate(dateText) ?: System.currentTimeMillis()
             val custName = customers.find { it.customer.id == effectiveCustId }?.customer?.name
@@ -635,16 +643,17 @@ fun AddTransactionDialog(
             val specularBorderBrush = getGlassSpecularBorderBrush(isDark)
             val glassBg = MaterialTheme.colorScheme.surface
 
+            val reducedMotion = LocalReducedMotion.current
             AnimatedVisibility(
                 visible = isVisible,
                 enter = slideInVertically(
                     initialOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                ) + fadeIn(animationSpec = tween(300)),
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                 exit = slideOutVertically(
                     targetOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
-                ) + fadeOut(animationSpec = tween(250))
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
             ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -675,7 +684,7 @@ fun AddTransactionDialog(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (isSale) Icons.Default.RemoveCircle else Icons.Default.AddCircle,
+                                            imageVector = if (isSale) Icons.Outlined.RemoveCircle else Icons.Outlined.AddCircle,
                                             contentDescription = null,
                                             tint = if (isSale) DebitRed else CreditGreen,
                                             modifier = Modifier.size(22.dp)
@@ -684,7 +693,7 @@ fun AddTransactionDialog(
                                     Text(
                                         text = if (isSale) "Record Sale" else "Record Deposit",
                                         style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -694,7 +703,7 @@ fun AddTransactionDialog(
                                     modifier = Modifier.testTag("close_add_transaction")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Outlined.Close,
                                         contentDescription = "Close",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -725,7 +734,7 @@ fun AddTransactionDialog(
                                     keyboardController?.hide()
                                     dismissWithAnimation()
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
@@ -738,7 +747,7 @@ fun AddTransactionDialog(
                                     handleSaveTransaction()
                                 },
                                 enabled = (customerSearchQuery.isNotBlank() || selectedCustomerId.isNotBlank()) && (amountText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0) > 0,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (isSale) DebitRed else CreditGreen,
                                     contentColor = Color.White
@@ -748,11 +757,11 @@ fun AddTransactionDialog(
                                     .height(52.dp)
                                     .testTag("save_transaction_button")
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (isSale) "Save Sale" else "Save Deposit",
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -775,7 +784,7 @@ fun AddTransactionDialog(
                     ) {
                         Surface(
                             color = if (isDark) StatusEmeraldDarkBg else StatusEmeraldLight,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             border = BorderStroke(1.dp, CreditGreen),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -783,12 +792,12 @@ fun AddTransactionDialog(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = CreditGreen, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = CreditGreen, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = "✓ $successFlashMessage — Ready for next entry",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                                    fontWeight = FontWeight.SemiBold,
                                     color = if (isDark) StatusEmerald else CreditGreenDark
                                 )
                             }
@@ -799,7 +808,7 @@ fun AddTransactionDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant, AppShapes.Large)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -807,12 +816,12 @@ fun AddTransactionDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { selectedType = TransactionType.GAVE_CREDIT.name },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             color = if (isSale) DebitRed else Color.Transparent,
                             contentColor = if (isSale) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
-                                Text(saleLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                Text(saleLabel, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
@@ -820,12 +829,12 @@ fun AddTransactionDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { selectedType = TransactionType.GOT_PAYMENT.name },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             color = if (!isSale) CreditGreen else Color.Transparent,
                             contentColor = if (!isSale) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
-                                Text(depositLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                Text(depositLabel, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -835,7 +844,7 @@ fun AddTransactionDialog(
                         Text(
                             text = "Customer *",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
@@ -854,18 +863,18 @@ fun AddTransactionDialog(
                                     }
                                 },
                                 placeholder = { Text("Search customer by name or phone...") },
-                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
                                 trailingIcon = {
                                     if (selectedCustomerId.isNotBlank()) {
                                         Surface(
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = AppShapes.Small,
                                             color = CreditGreen.copy(alpha = 0.15f),
                                             modifier = Modifier.padding(end = 4.dp)
                                         ) {
                                             Text(
                                                 "Selected",
                                                 fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.Medium,
                                                 color = CreditGreen,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                             )
@@ -877,7 +886,7 @@ fun AddTransactionDialog(
                                 modifier = Modifier
                                     .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, true)
                                     .fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(
@@ -898,7 +907,7 @@ fun AddTransactionDialog(
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text(item.customer.name, fontWeight = FontWeight.Bold)
+                                                Text(item.customer.name, fontWeight = FontWeight.SemiBold)
                                                 val details = listOfNotNull(
                                                     item.customer.businessName.takeIf { it.isNotBlank() },
                                                     item.customer.phone.takeIf { it.isNotBlank() },
@@ -906,7 +915,7 @@ fun AddTransactionDialog(
                                                 ).joinToString(" • ")
                                                 Text(
                                                     details,
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -922,7 +931,7 @@ fun AddTransactionDialog(
 
                                 if (customerSearchQuery.isNotBlank() && !hasExactMatch) {
                                     if (filteredCustomers.isNotEmpty()) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        HairlineDivider()
                                     }
                                     DropdownMenuItem(
                                         text = {
@@ -931,15 +940,15 @@ fun AddTransactionDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Default.AddCircleOutline,
+                                                    imageVector = Icons.Outlined.AddCircleOutline,
                                                     contentDescription = null,
-                                                    tint = Color(0xFF379358),
+                                                    tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Text(
                                                     text = "+ Add \"${customerSearchQuery.trim()}\" as new customer",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF379358)
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
                                         },
@@ -967,11 +976,11 @@ fun AddTransactionDialog(
                             onValueChange = { amountText = it },
                             textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Amount ($currencySymbol) *") },
-                            leadingIcon = { Icon(Icons.Default.AttachMoney, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.AttachMoney, contentDescription = null) },
                             modifier = Modifier
                                 .weight(1.05f)
                                 .focusRequester(amountFocusRequester),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.Large,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                             keyboardActions = KeyboardActions(
@@ -994,9 +1003,9 @@ fun AddTransactionDialog(
                         value = description,
                         onValueChange = { description = it },
                         label = { Text("Description / Item Notes (Optional)") },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.Large,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
@@ -1012,7 +1021,7 @@ fun AddTransactionDialog(
                             Text(
                                 text = "Sale Payment Status:",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
@@ -1020,7 +1029,7 @@ fun AddTransactionDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, AppShapes.Medium)
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1031,15 +1040,18 @@ fun AddTransactionDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clickable { saleStatusOption = key },
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = AppShapes.Small,
                                         color = if (isSelected) (if (key == "DUE") DebitRed else CreditGreen) else Color.Transparent,
                                         contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                                     ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)) {
                                             Text(
                                                 text = label,
                                                 fontSize = 13.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -1059,14 +1071,14 @@ fun AddTransactionDialog(
                                     Text(
                                         text = "Payment Method:",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
 
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant, AppShapes.Medium)
                                             .padding(3.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -1077,7 +1089,7 @@ fun AddTransactionDialog(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .clickable { selectedMethod = method },
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = AppShapes.Small,
                                                 color = if (isSelected) CreditGreen else Color.Transparent,
                                                 contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                                             ) {
@@ -1085,7 +1097,7 @@ fun AddTransactionDialog(
                                                     Text(
                                                         text = method,
                                                         fontSize = 12.sp,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                                     )
                                                 }
                                             }
@@ -1100,22 +1112,21 @@ fun AddTransactionDialog(
                             Text(
                                 text = "Payment Mode:",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                listOf("UPI", "CASH", "BANK_TRANSFER", "CHEQUE").forEach { method ->
-                                    FilterChip(
-                                        selected = selectedMethod == method,
-                                        onClick = { selectedMethod = method },
-                                        label = { Text(method, fontWeight = if (selectedMethod == method) FontWeight.Bold else FontWeight.Normal) },
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                }
-                            }
+                            val depositMethods = listOf(
+                                "UPI" to "UPI",
+                                "CASH" to "Cash",
+                                "BANK_TRANSFER" to "Bank",
+                                "CHEQUE" to "Cheque"
+                            )
+                            val selectedMethodIdx = depositMethods.indexOfFirst { it.first == selectedMethod }.coerceAtLeast(0)
+                            IOSSegmentedControl(
+                                options = depositMethods.map { it.second },
+                                selectedIndex = selectedMethodIdx,
+                                onOptionSelected = { idx -> selectedMethod = depositMethods[idx].first }
+                            )
                         }
                     }
                 }
@@ -1198,16 +1209,17 @@ fun EditTransactionDialog(
             val specularBorderBrush = getGlassSpecularBorderBrush(isDark)
             val glassBg = MaterialTheme.colorScheme.surface
 
+            val reducedMotion = LocalReducedMotion.current
             AnimatedVisibility(
                 visible = isVisible,
                 enter = slideInVertically(
                     initialOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                ) + fadeIn(animationSpec = tween(300)),
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                 exit = slideOutVertically(
                     targetOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
-                ) + fadeOut(animationSpec = tween(250))
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
             ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -1238,7 +1250,7 @@ fun EditTransactionDialog(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
+                                            imageVector = Icons.Outlined.Edit,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
@@ -1247,7 +1259,7 @@ fun EditTransactionDialog(
                                     Text(
                                         text = "Edit Transaction",
                                         style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -1257,7 +1269,7 @@ fun EditTransactionDialog(
                                     modifier = Modifier.testTag("close_edit_transaction")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Outlined.Close,
                                         contentDescription = "Close",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1288,7 +1300,7 @@ fun EditTransactionDialog(
                                     keyboardController?.hide()
                                     dismissWithAnimation()
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
@@ -1305,7 +1317,7 @@ fun EditTransactionDialog(
                                     }
                                 },
                                 enabled = isMergedParent || (amountText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0) > 0,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1315,9 +1327,9 @@ fun EditTransactionDialog(
                                     .height(52.dp)
                                     .testTag("save_edit_transaction_button")
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Save Changes", fontWeight = FontWeight.Bold)
+                                Text("Save Changes", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1335,9 +1347,9 @@ fun EditTransactionDialog(
                         SuccessCheckmarkOverlay(title = "Transaction Updated!")
                     } else if (isMergedParent) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1346,14 +1358,14 @@ fun EditTransactionDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Lock,
+                                    imageVector = Icons.Outlined.Lock,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "Merged entry amount (${Formatters.formatCurrency(transaction.amount, currencySymbol)}) is locked to match its ${transaction.mergedChildren.size.coerceAtLeast(1)} underlying entries. Only the label can be edited.",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
@@ -1364,12 +1376,13 @@ fun EditTransactionDialog(
                             onValueChange = {},
                             enabled = false,
                             readOnly = true,
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Net Amount ($currencySymbol) — Locked") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("edit_txn_locked_amount"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.Large,
                             singleLine = true
                         )
 
@@ -1377,11 +1390,11 @@ fun EditTransactionDialog(
                             value = description,
                             onValueChange = { description = it },
                             label = { Text("Note / Label") },
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("edit_txn_description_input"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.Large,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
@@ -1397,7 +1410,7 @@ fun EditTransactionDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant, AppShapes.Large)
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1406,12 +1419,12 @@ fun EditTransactionDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable { selectedType = TransactionType.GAVE_CREDIT.name },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 color = if (isSale) DebitRed else Color.Transparent,
                                 contentColor = if (isSale) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
-                                    Text("SALE", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                    Text("SALE", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
 
@@ -1420,12 +1433,12 @@ fun EditTransactionDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable { selectedType = TransactionType.GOT_PAYMENT.name },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 color = if (isDeposit) CreditGreen else Color.Transparent,
                                 contentColor = if (isDeposit) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
-                                    Text("DEPOSIT", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                    Text("DEPOSIT", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -1435,10 +1448,11 @@ fun EditTransactionDialog(
                             LedgerOutlinedTextField(
                                 value = amountText,
                                 onValueChange = { amountText = it },
+                                textStyle = LocalTextStyle.current.tabularNumbers(),
                                 label = { Text("Amount ($currencySymbol) *") },
-                                leadingIcon = { Icon(Icons.Default.AttachMoney, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.AttachMoney, contentDescription = null) },
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(
@@ -1461,9 +1475,9 @@ fun EditTransactionDialog(
                             value = description,
                             onValueChange = { description = it },
                             label = { Text("Description / Item Notes") },
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = AppShapes.Large,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
@@ -1483,7 +1497,7 @@ fun EditTransactionDialog(
                             Text(
                                 text = "Payment Mode:",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(
@@ -1494,8 +1508,8 @@ fun EditTransactionDialog(
                                     FilterChip(
                                         selected = selectedMethod == method,
                                         onClick = { selectedMethod = method },
-                                        label = { Text(method, fontWeight = if (selectedMethod == method) FontWeight.Bold else FontWeight.Normal) },
-                                        shape = RoundedCornerShape(12.dp)
+                                        label = { Text(method, fontWeight = if (selectedMethod == method) FontWeight.SemiBold else FontWeight.Normal) },
+                                        shape = AppShapes.Medium
                                     )
                                 }
                             }
@@ -1596,16 +1610,17 @@ fun EditInvoiceDialog(
             val specularBorderBrush = getGlassSpecularBorderBrush(isDark)
             val glassBg = MaterialTheme.colorScheme.surface
 
+            val reducedMotion = LocalReducedMotion.current
             AnimatedVisibility(
                 visible = isVisible,
                 enter = slideInVertically(
                     initialOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                ) + fadeIn(animationSpec = tween(300)),
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                 exit = slideOutVertically(
                     targetOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
-                ) + fadeOut(animationSpec = tween(250))
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
             ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -1643,7 +1658,7 @@ fun EditInvoiceDialog(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
+                                            imageVector = Icons.Outlined.Edit,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
@@ -1652,8 +1667,8 @@ fun EditInvoiceDialog(
                                     Column {
                                         Text(
                                             text = "Edit Receipt #${invoice.invoiceNumber}",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleLarge.tabularNumbers(),
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
@@ -1669,7 +1684,7 @@ fun EditInvoiceDialog(
                                     modifier = Modifier.testTag("close_edit_invoice")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Outlined.Close,
                                         contentDescription = "Close",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1707,7 +1722,7 @@ fun EditInvoiceDialog(
                                         keyboardController?.hide()
                                         dismissWithAnimation()
                                     },
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = AppShapes.Large,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(52.dp)
@@ -1724,7 +1739,7 @@ fun EditInvoiceDialog(
                                         }
                                     },
                                     enabled = items.isNotEmpty(),
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = AppShapes.Large,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1733,9 +1748,9 @@ fun EditInvoiceDialog(
                                         .weight(1.3f)
                                         .height(52.dp)
                                 ) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save Changes", fontWeight = FontWeight.Bold)
+                                    Text("Save Changes", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1754,7 +1769,7 @@ fun EditInvoiceDialog(
                         } else {
                             // Quick Add Line Item Card
                             Card(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = AppShapes.Large,
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1767,7 +1782,7 @@ fun EditInvoiceDialog(
                                     Text(
                                         text = "Add Item to Receipt",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
@@ -1776,7 +1791,7 @@ fun EditInvoiceDialog(
                                         onValueChange = { itemDesc = it },
                                         label = { Text("Item Name / Description") },
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = AppShapes.Medium,
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                                     )
@@ -1788,9 +1803,10 @@ fun EditInvoiceDialog(
                                         LedgerOutlinedTextField(
                                             value = itemPriceText,
                                             onValueChange = { itemPriceText = it },
+                                            textStyle = LocalTextStyle.current.tabularNumbers(),
                                             label = { Text("Price ($currencySymbol)") },
                                             modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = AppShapes.Medium,
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(
                                                 keyboardType = KeyboardType.Decimal,
@@ -1822,16 +1838,16 @@ fun EditInvoiceDialog(
                                                 }
                                             },
                                             enabled = itemDesc.isNotBlank() && (itemPriceText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0) > 0,
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = AppShapes.Medium,
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.primary,
                                                 contentColor = MaterialTheme.colorScheme.onPrimary
                                             ),
                                             modifier = Modifier.height(52.dp)
                                         ) {
-                                            Icon(Icons.Default.Add, contentDescription = "Add Item")
+                                            Icon(Icons.Outlined.Add, contentDescription = "Add Item")
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Add", fontWeight = FontWeight.Bold)
+                                            Text("Add", fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -1840,15 +1856,15 @@ fun EditInvoiceDialog(
                             // Items List Header
                             Text(
                                 text = "Itemized Breakdown (${items.size} items)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
                             // Items List
                             items.forEachIndexed { index, item ->
                                 Card(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = AppShapes.Large,
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -1866,14 +1882,14 @@ fun EditInvoiceDialog(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = item.description,
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     style = MaterialTheme.typography.titleSmall
                                                 )
                                                 Text(
                                                     text = "Item Total: ${Formatters.formatCurrency(item.total, currencySymbol)}",
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                                     color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.SemiBold
                                                 )
                                             }
 
@@ -1882,7 +1898,7 @@ fun EditInvoiceDialog(
                                                 modifier = Modifier.size(34.dp)
                                             ) {
                                                 Icon(
-                                                    Icons.Default.Delete,
+                                                    Icons.Outlined.Delete,
                                                     contentDescription = "Remove",
                                                     tint = DebitRed,
                                                     modifier = Modifier.size(20.dp)
@@ -1906,9 +1922,10 @@ fun EditInvoiceDialog(
                                                     val parsedPrice = newVal.toDoubleOrNull() ?: 0.0
                                                     items[index] = item.copy(unitPrice = parsedPrice)
                                                 },
+                                                textStyle = LocalTextStyle.current.tabularNumbers(),
                                                 label = { Text("Rate ($currencySymbol)") },
                                                 modifier = Modifier.weight(1.2f),
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = AppShapes.Medium,
                                                 singleLine = true,
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -1919,7 +1936,7 @@ fun EditInvoiceDialog(
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier
-                                                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                                                    .background(MaterialTheme.colorScheme.surface, AppShapes.Medium)
                                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                                             ) {
                                                 IconButton(
@@ -1932,12 +1949,12 @@ fun EditInvoiceDialog(
                                                     },
                                                     modifier = Modifier.size(32.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Outlined.Remove, contentDescription = "Decrease", modifier = Modifier.size(18.dp))
                                                 }
 
                                                 Text(
                                                     text = "${item.quantity}",
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = AmountTextStyle.copy(fontWeight = FontWeight.SemiBold),
                                                     modifier = Modifier.padding(horizontal = 10.dp)
                                                 )
 
@@ -1947,7 +1964,7 @@ fun EditInvoiceDialog(
                                                     },
                                                     modifier = Modifier.size(32.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Outlined.Add, contentDescription = "Increase", modifier = Modifier.size(18.dp))
                                                 }
                                             }
                                         }
@@ -1960,18 +1977,20 @@ fun EditInvoiceDialog(
                                 LedgerOutlinedTextField(
                                     value = taxText,
                                     onValueChange = { taxText = it },
+                                    textStyle = LocalTextStyle.current.tabularNumbers(),
                                     label = { Text("Tax ($currencySymbol)") },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.Large,
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next)
                                 )
                                 LedgerOutlinedTextField(
                                     value = discountText,
                                     onValueChange = { discountText = it },
+                                    textStyle = LocalTextStyle.current.tabularNumbers(),
                                     label = { Text("Discount ($currencySymbol)") },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AppShapes.Large,
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next)
                                 )
@@ -1983,7 +2002,7 @@ fun EditInvoiceDialog(
                                 onValueChange = { notes = it },
                                 label = { Text("Notes / Payment Terms") },
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = AppShapes.Large,
                                 maxLines = 3,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(
@@ -1996,7 +2015,7 @@ fun EditInvoiceDialog(
 
                             // Total Summary Card
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -2008,16 +2027,16 @@ fun EditInvoiceDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text("Subtotal: ${Formatters.formatCurrency(subtotal, currencySymbol)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Text("Updated Total:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("Subtotal: ${Formatters.formatCurrency(subtotal, currencySymbol)}", style = MaterialTheme.typography.bodySmall.tabularNumbers(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("Updated Total:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                     }
                                     val taxVal = taxText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0
                                     val discVal = discountText.replace("[^\\d.]".toRegex(), "").toDoubleOrNull() ?: 0.0
                                     val finalTotal = Math.max(0.0, subtotal + taxVal - discVal)
                                     Text(
                                         Formatters.formatCurrency(finalTotal, currencySymbol),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.headlineSmall.tabularNumbers(),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
@@ -2044,8 +2063,7 @@ fun RecordPaymentDialog(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { false }
+        skipPartiallyExpanded = true
     )
     val remainingBalance = Math.max(0.0, invoice.totalAmount - invoice.paidAmount)
     var payAmountText by remember { mutableStateOf(remainingBalance.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) }
@@ -2062,13 +2080,10 @@ fun RecordPaymentDialog(
         }
     }
 
-    ModalBottomSheet(
+    LedgerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        scrimColor = Color.Black.copy(alpha = 0.55f)
+        containerColor = elevatedSurfaceColor()
     ) {
         Column(
             modifier = Modifier
@@ -2091,7 +2106,7 @@ fun RecordPaymentDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Payments,
+                            imageVector = Icons.Outlined.Payments,
                             contentDescription = null,
                             tint = CreditGreen,
                             modifier = Modifier.size(24.dp)
@@ -2102,18 +2117,18 @@ fun RecordPaymentDialog(
                         Text(
                             text = "Record Payment",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Invoice #${invoice.invoiceNumber} • ${invoice.customerName}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.Large,
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2127,8 +2142,8 @@ fun RecordPaymentDialog(
                         Text("Outstanding Balance:", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             Formatters.formatCurrency(remainingBalance, currencySymbol),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                            fontWeight = FontWeight.SemiBold,
                             color = DebitRed
                         )
                     }
@@ -2137,10 +2152,11 @@ fun RecordPaymentDialog(
                 LedgerOutlinedTextField(
                     value = payAmountText,
                     onValueChange = { payAmountText = it },
+                    textStyle = LocalTextStyle.current.tabularNumbers(),
                     label = { Text("Received Amount ($currencySymbol) *") },
-                    leadingIcon = { Icon(Icons.Default.AttachMoney, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Outlined.AttachMoney, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.Large,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -2152,18 +2168,20 @@ fun RecordPaymentDialog(
                 )
 
                 Column {
-                    Text("Payment Mode:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text("Payment Mode:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("UPI", "CASH", "BANK_TRANSFER", "CHEQUE").forEach { method ->
-                            FilterChip(
-                                selected = selectedMethod == method,
-                                onClick = { selectedMethod = method },
-                                label = { Text(method) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
+                    val settleMethods = listOf(
+                        "UPI" to "UPI",
+                        "CASH" to "Cash",
+                        "BANK_TRANSFER" to "Bank",
+                        "CHEQUE" to "Cheque"
+                    )
+                    val settleMethodIdx = settleMethods.indexOfFirst { it.first == selectedMethod }.coerceAtLeast(0)
+                    IOSSegmentedControl(
+                        options = settleMethods.map { it.second },
+                        selectedIndex = settleMethodIdx,
+                        onOptionSelected = { idx -> selectedMethod = settleMethods[idx].first }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -2178,7 +2196,7 @@ fun RecordPaymentDialog(
                             keyboardController?.hide()
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.Large,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
@@ -2196,7 +2214,7 @@ fun RecordPaymentDialog(
                             }
                         },
                         enabled = (payAmountText.toDoubleOrNull() ?: 0.0) > 0,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = AppShapes.Large,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CreditGreen,
                             contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
@@ -2205,7 +2223,7 @@ fun RecordPaymentDialog(
                             .weight(1.2f)
                             .height(50.dp)
                     ) {
-                        Text("Confirm", fontWeight = FontWeight.Bold)
+                        Text("Confirm", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -2226,21 +2244,17 @@ fun InvoiceViewDialog(
     BackHandler { onDismiss() }
 
     val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { false }
+        skipPartiallyExpanded = true
     )
 
     val itemsList = remember(invoice.itemsJson) {
         invoice.getItems()
     }
 
-    ModalBottomSheet(
+    LedgerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        scrimColor = Color.Black.copy(alpha = 0.55f)
+        containerColor = elevatedSurfaceColor()
     ) {
         val isolatedScroll = rememberIsolatedNestedScrollConnection()
         Column(
@@ -2261,49 +2275,41 @@ fun InvoiceViewDialog(
                 Column {
                     Text(
                         text = "Invoice #${invoice.invoiceNumber}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold
+                        style = MaterialTheme.typography.titleLarge.tabularNumbers(),
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "Issued on ${Formatters.formatDate(invoice.issueDate)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                val (statusBg, statusFg) = when (invoice.status) {
-                    com.example.data.InvoiceEntity.STATUS_PAID -> CreditGreenLight to CreditGreen
-                    com.example.data.InvoiceEntity.STATUS_PARTIAL -> AmberWarningLight to AmberWarning
-                    else -> DebitRedLight to DebitRed
+                val statusTone = when (invoice.status) {
+                    com.example.data.InvoiceEntity.STATUS_PAID -> BadgeTone.Credit
+                    com.example.data.InvoiceEntity.STATUS_PARTIAL -> BadgeTone.Warning
+                    else -> BadgeTone.Debit
                 }
 
-                Surface(
-                    color = statusBg,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = invoice.status,
-                        color = statusFg,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                TintedBadge(
+                    text = invoice.status,
+                    tone = statusTone
+                )
             }
 
-            HorizontalDivider()
+            HairlineDivider()
 
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = AppShapes.Large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Billed To:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(invoice.customerName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(invoice.customerName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
                     if (invoice.dueDate > 0) {
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("Due Date: ${Formatters.formatDate(invoice.dueDate)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Due Date: ${Formatters.formatDate(invoice.dueDate)}", style = MaterialTheme.typography.bodySmall.tabularNumbers())
                     }
                 }
             }
@@ -2323,21 +2329,21 @@ fun InvoiceViewDialog(
                             Text(item.description, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "${item.quantity} x ${Formatters.formatCurrency(item.unitPrice, currencySymbol)}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
                             Formatters.formatCurrency(item.total, currencySymbol),
-                            fontWeight = FontWeight.Bold
+                            style = AmountTextStyle.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
-                    HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+                    HairlineDivider(modifier = Modifier.padding(top = 4.dp))
                 }
             }
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = AppShapes.Large,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -2347,7 +2353,7 @@ fun InvoiceViewDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Subtotal:")
-                        Text(Formatters.formatCurrency(invoice.subtotal, currencySymbol), fontWeight = FontWeight.SemiBold)
+                        Text(Formatters.formatCurrency(invoice.subtotal, currencySymbol), style = AmountTextStyle.copy(fontWeight = FontWeight.SemiBold))
                     }
                     if (invoice.taxAmount > 0) {
                         Row(
@@ -2355,7 +2361,7 @@ fun InvoiceViewDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Tax:")
-                            Text("+ ${Formatters.formatCurrency(invoice.taxAmount, currencySymbol)}")
+                            Text("+ ${Formatters.formatCurrency(invoice.taxAmount, currencySymbol)}", style = AmountTextStyle)
                         }
                     }
                     if (invoice.discountAmount > 0) {
@@ -2364,21 +2370,21 @@ fun InvoiceViewDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Discount:")
-                            Text("- ${Formatters.formatCurrency(invoice.discountAmount, currencySymbol)}")
+                            Text("- ${Formatters.formatCurrency(invoice.discountAmount, currencySymbol)}", style = AmountTextStyle)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider()
+                    HairlineDivider()
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Total Amount:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text("Total Amount:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
                         Text(
                             Formatters.formatCurrency(invoice.totalAmount, currencySymbol),
-                            fontWeight = FontWeight.ExtraBold,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
@@ -2387,7 +2393,7 @@ fun InvoiceViewDialog(
 
             Button(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(16.dp),
+                shape = AppShapes.Large,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2455,16 +2461,17 @@ fun EditCustomerDialog(
             val specularBorderBrush = getGlassSpecularBorderBrush(isDark)
             val glassBg = MaterialTheme.colorScheme.surface
 
+            val reducedMotion = LocalReducedMotion.current
             AnimatedVisibility(
                 visible = isVisible,
                 enter = slideInVertically(
                     initialOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                ) + fadeIn(animationSpec = tween(300)),
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                 exit = slideOutVertically(
                     targetOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)
-                ) + fadeOut(animationSpec = tween(250))
+                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
             ) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -2495,7 +2502,7 @@ fun EditCustomerDialog(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
+                                            imageVector = Icons.Outlined.Edit,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
@@ -2504,7 +2511,7 @@ fun EditCustomerDialog(
                                     Text(
                                         text = if (customer.partyType == CustomerEntity.PARTY_TYPE_SUPPLIER) "Edit Supplier" else "Edit Customer",
                                         style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -2514,7 +2521,7 @@ fun EditCustomerDialog(
                                     modifier = Modifier.testTag("close_edit_customer")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Outlined.Close,
                                         contentDescription = "Close",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -2545,7 +2552,7 @@ fun EditCustomerDialog(
                                     keyboardController?.hide()
                                     dismissWithAnimation()
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
@@ -2562,7 +2569,7 @@ fun EditCustomerDialog(
                                     }
                                 },
                                 enabled = name.isNotBlank() || businessName.isNotBlank(),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = AppShapes.Large,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -2571,9 +2578,9 @@ fun EditCustomerDialog(
                                     .weight(1.3f)
                                     .height(52.dp)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Save Changes", fontWeight = FontWeight.Bold)
+                                Text("Save Changes", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -2594,7 +2601,7 @@ fun EditCustomerDialog(
                             value = name,
                             onValueChange = { name = it },
                             label = { Text("Party / Contact Name *") },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -2603,8 +2610,9 @@ fun EditCustomerDialog(
                         LedgerOutlinedTextField(
                             value = phone,
                             onValueChange = { phone = it },
+                            textStyle = LocalTextStyle.current.tabularNumbers(),
                             label = { Text("Phone Number") },
-                            leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next)
@@ -2614,7 +2622,7 @@ fun EditCustomerDialog(
                             value = area,
                             onValueChange = { area = it },
                             label = { Text("Area / Village (e.g. Hisampur, Kekri)") },
-                            leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -2624,7 +2632,7 @@ fun EditCustomerDialog(
                             value = businessName,
                             onValueChange = { businessName = it },
                             label = { Text("Shop / Business Name") },
-                            leadingIcon = { Icon(Icons.Default.Store, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Store, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -2634,7 +2642,7 @@ fun EditCustomerDialog(
                             value = notes,
                             onValueChange = { notes = it },
                             label = { Text("Notes / Address") },
-                            leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Notes, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth(),
                             maxLines = 3,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -2673,7 +2681,7 @@ fun SuccessCheckmarkOverlay(title: String) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Check,
+                    Icons.Outlined.Check,
                     contentDescription = "Success",
                     tint = Color.White,
                     modifier = Modifier.size(44.dp)
@@ -2683,7 +2691,7 @@ fun SuccessCheckmarkOverlay(title: String) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }

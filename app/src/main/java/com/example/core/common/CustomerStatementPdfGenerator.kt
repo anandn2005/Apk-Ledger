@@ -30,7 +30,9 @@ object CustomerStatementPdfGenerator {
         businessPhone: String,
         businessAddress: String = "",
         upiId: String,
-        currencySymbol: String
+        currencySymbol: String,
+        archivedTransactions: List<TransactionEntity> = emptyList(),
+        includeArchived: Boolean = false
     ) {
         try {
             val pdfDocument = PdfDocument()
@@ -257,6 +259,117 @@ object CustomerStatementPdfGenerator {
 
                 canvas.drawLine(40f, y, (pageWidth - 40).toFloat(), y, linePaint)
                 y += 16f
+            }
+
+            if (includeArchived && archivedTransactions.isNotEmpty()) {
+                if (y > pageHeight - 100f) {
+                    pdfDocument.finishPage(page)
+                    pageNumber++
+                    pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                    page = pdfDocument.startPage(pageInfo)
+                    canvas = page.canvas
+                    y = 48f
+                } else {
+                    y += 12f
+                }
+
+                canvas.drawText(
+                    "Archived History (${archivedTransactions.size} entries — read-only, excluded from active balance)",
+                    40f,
+                    y,
+                    boldPaint
+                )
+                y += 18f
+                y = drawTableHeader(canvas, y)
+
+                val archivedSortedAsc = archivedTransactions.sortedBy { it.date }
+                var archivedRunningBal = 0.0
+                for (txn in archivedSortedAsc) {
+                    if (y > pageHeight - 60f) {
+                        pdfDocument.finishPage(page)
+                        pageNumber++
+                        pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                        page = pdfDocument.startPage(pageInfo)
+                        canvas = page.canvas
+                        y = 48f
+                        y = drawTableHeader(canvas, y)
+                    }
+
+                    val isSale = txn.isDebitEntry()
+                    if (isSale) archivedRunningBal += txn.amount else archivedRunningBal -= txn.amount
+                    val isMerged = txn.isMergedParent()
+                    val children = if (isMerged) txn.mergedChildren else emptyList()
+                    val dateStr = Formatters.formatDate(txn.date)
+                    val isZeroSettled = kotlin.math.abs(txn.amount) <= 0.005
+                    val typeLabel = when {
+                        isZeroSettled -> "Settled"
+                        isSale -> "Sale on credit"
+                        else -> "Payment received"
+                    }
+                    val rawDesc = txn.description.ifBlank { typeLabel }
+                    val desc = if (isMerged && children.isNotEmpty()) {
+                        "$rawDesc (${children.size} entries)".take(34)
+                    } else {
+                        rawDesc.take(34)
+                    }
+
+                    canvas.drawText(dateStr, 46f, y, cellPaint)
+                    canvas.drawText(desc, 120f, y, cellPaint)
+
+                    if (isZeroSettled) {
+                        canvas.drawText("-", 330f, y, cellPaint)
+                        canvas.drawText("-", 415f, y, cellPaint)
+                    } else if (isSale) {
+                        canvas.drawText("− ${Formatters.formatCurrency(txn.amount, currencySymbol)}", 330f, y, redPaint)
+                        canvas.drawText("-", 415f, y, cellPaint)
+                    } else {
+                        canvas.drawText("-", 330f, y, cellPaint)
+                        canvas.drawText("+ ${Formatters.formatCurrency(txn.amount, currencySymbol)}", 415f, y, greenPaint)
+                    }
+
+                    val balText = Formatters.formatCurrency(kotlin.math.abs(archivedRunningBal), currencySymbol) +
+                        if (archivedRunningBal > 0.005) " Dr" else if (archivedRunningBal < -0.005) " Cr" else ""
+                    canvas.drawText(balText, 495f, y, cellPaint)
+
+                    y += 8f
+
+                    if (children.isNotEmpty()) {
+                        for (child in children.sortedBy { it.date }) {
+                            if (y > pageHeight - 50f) {
+                                pdfDocument.finishPage(page)
+                                pageNumber++
+                                pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                                page = pdfDocument.startPage(pageInfo)
+                                canvas = page.canvas
+                                y = 48f
+                                y = drawTableHeader(canvas, y)
+                            }
+                            canvas.drawRect(50f, y - 4f, (pageWidth - 40).toFloat(), y + 12f, childBgPaint)
+                            canvas.drawLine(56f, y - 4f, 56f, y + 12f, connectorPaint)
+                            y += 8f
+
+                            val childDate = "${Formatters.formatDate(child.date)} ${Formatters.formatTime(child.date)}"
+                            val childIsDebit = child.isDebitEntry()
+                            val childDesc = child.description.ifBlank {
+                                if (childIsDebit) "Sale on credit" else "Payment received"
+                            }.take(28)
+
+                            canvas.drawText(childDate, 62f, y, childCellPaint)
+                            canvas.drawText("↳ $childDesc", 168f, y, childCellPaint)
+
+                            if (childIsDebit) {
+                                canvas.drawText("− ${Formatters.formatCurrency(child.amount, currencySymbol)}", 330f, y, childRedPaint)
+                            } else {
+                                canvas.drawText("+ ${Formatters.formatCurrency(child.amount, currencySymbol)}", 415f, y, childGreenPaint)
+                            }
+                            y += 6f
+                        }
+                        y += 4f
+                    }
+
+                    canvas.drawLine(40f, y, (pageWidth - 40).toFloat(), y, linePaint)
+                    y += 16f
+                }
             }
 
             if (upiId.isNotBlank() && netDue > 0.005) {

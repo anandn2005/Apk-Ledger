@@ -14,6 +14,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +38,12 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
+import com.example.ui.theme.isAppInDarkTheme
+import com.example.ui.theme.restingCardBorder
+import com.example.ui.theme.softCardShadow
+import com.example.ui.theme.tabularNumbers
 
 data class VectorIconItem(
     val key: String,
@@ -136,12 +146,13 @@ fun VectorIconView(
     val item = remember(iconKey) { VectorIconRegistry.findByKey(iconKey) }
     val effectiveFallback = item?.fallbackVector ?: fallbackVector
 
+    val reducedMotion = LocalReducedMotion.current
     if (item != null) {
-        val imageRequest = remember(item.svgUrl) {
+        val imageRequest = remember(item.svgUrl, reducedMotion) {
             ImageRequest.Builder(context)
                 .data(item.svgUrl)
                 .decoderFactory(SvgDecoder.Factory())
-                .crossfade(true)
+                .crossfade(if (reducedMotion) 0 else AppMotion.FADE_IN_MS)
                 .build()
         }
 
@@ -219,6 +230,7 @@ fun CategoryIconPickerDialog(
             label = "iconPickerModalAlpha"
         )
 
+        val isDark = isAppInDarkTheme()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -239,15 +251,22 @@ fun CategoryIconPickerDialog(
                         scaleY = scale
                         this.alpha = alpha
                     }
-                    .clip(RoundedCornerShape(24.dp))
+                    .softCardShadow(
+                        isDark = isDark,
+                        shape = AppShapes.XLarge,
+                        elevation = CardElevations.Modal
+                    )
+                    .clip(AppShapes.XLarge)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     ),
+                shape = AppShapes.XLarge,
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 16.dp
+                border = restingCardBorder(isDark = isDark),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
             ) {
             Column(
                 modifier = Modifier
@@ -263,7 +282,7 @@ fun CategoryIconPickerDialog(
                     Text(
                         text = title ?: if (initialCategoryName.isBlank()) "New Category & Icon" else "Edit Category & Icon",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
@@ -275,7 +294,7 @@ fun CategoryIconPickerDialog(
                                 modifier = Modifier.testTag("delete_category_button")
                             ) {
                                 Icon(
-                                    Icons.Default.Delete,
+                                    Icons.Outlined.Delete,
                                     contentDescription = "Delete Category",
                                     tint = MaterialTheme.colorScheme.error
                                 )
@@ -285,7 +304,7 @@ fun CategoryIconPickerDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("close_icon_picker_dialog")
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close")
+                            Icon(Icons.Outlined.Close, contentDescription = "Close")
                         }
                     }
                 }
@@ -307,7 +326,7 @@ fun CategoryIconPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("category_name_input"),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = AppShapes.Medium
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -315,8 +334,8 @@ fun CategoryIconPickerDialog(
                 // Active Selection Preview Chip
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    shape = AppShapes.Large,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -347,7 +366,7 @@ fun CategoryIconPickerDialog(
                                 Text(
                                     text = categoryName.ifBlank { "Category Preview" },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
@@ -359,7 +378,7 @@ fun CategoryIconPickerDialog(
                         }
                         SuggestionChip(
                             onClick = {},
-                            label = { Text("Selected", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                            label = { Text("Selected", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
                             shape = CircleShape
                         )
                     }
@@ -373,12 +392,12 @@ fun CategoryIconPickerDialog(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search: soap, masala, snacks, biscuit, oil...") },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                             }
                         }
                     },
@@ -386,7 +405,7 @@ fun CategoryIconPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("icon_search_input"),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
@@ -398,8 +417,8 @@ fun CategoryIconPickerDialog(
                 // Icon Grid
                 Text(
                     text = "CURATED GROCERY & TRADE ICONS (${filteredIcons.size})",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     letterSpacing = 0.6.sp
                 )
@@ -420,9 +439,9 @@ fun CategoryIconPickerDialog(
 
                         Surface(
                             onClick = { selectedIconKey = iconItem.key },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else restingCardBorder(isDark = isDark),
                             modifier = Modifier
                                 .aspectRatio(1f)
                                 .testTag("icon_option_${iconItem.key}")
@@ -463,7 +482,7 @@ fun CategoryIconPickerDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = AppShapes.Medium
                     ) {
                         Text("Cancel")
                     }
@@ -479,11 +498,11 @@ fun CategoryIconPickerDialog(
                         modifier = Modifier
                             .weight(1.5f)
                             .testTag("confirm_category_icon_button"),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = AppShapes.Medium
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (onDelete != null) "Update Category" else "Attach & Save", fontWeight = FontWeight.Bold)
+                        Text(if (onDelete != null) "Update Category" else "Attach & Save", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

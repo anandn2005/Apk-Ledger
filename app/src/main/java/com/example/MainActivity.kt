@@ -4,12 +4,11 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -17,19 +16,24 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CustomerEntity
+import com.example.data.CustomerWithBalance
 import com.example.data.TransactionType
 import com.example.ui.LedgerUiState
 import com.example.ui.LedgerViewModel
@@ -47,17 +52,21 @@ import com.example.ui.components.AddCustomerDialog
 import com.example.ui.components.AddQuickSaleDepositSheet
 import com.example.ui.components.AddTransactionDialog
 import com.example.ui.components.AddTransactionOrPersonSheet
+import com.example.ui.components.AppMotion
 import com.example.ui.components.ExpandableSpeedDialFab
 import com.example.ui.components.FloatingPillNavigation
+import com.example.ui.components.LocalReducedMotion
+import com.example.ui.components.ProvideReducedMotion
 import com.example.ui.screens.*
 import com.example.ui.theme.LedgerMateTheme
-import com.example.ui.theme.PrimaryBlue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
@@ -76,6 +85,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.ui.AppHaptics.isEnabled = com.example.data.AppPreferencesManager(this).isHapticFeedbackEnabled
         com.example.auth.configureAppCheck(this, intent)
         window.decorView.setBackgroundColor(android.graphics.Color.parseColor("#FAFCF9"))
         enableEdgeToEdge()
@@ -95,8 +105,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
-            com.example.ui.i18n.ProvideAppLanguage(language = state.selectedLanguage) {
-                LedgerMateTheme(darkTheme = state.isDarkMode) {
+            ProvideReducedMotion {
+                com.example.ui.i18n.ProvideAppLanguage(language = state.selectedLanguage) {
+                    LedgerMateTheme(darkTheme = state.isDarkMode) {
                     var isBypassAuth by remember { mutableStateOf(false) }
 
                     val isAuthenticated = state.authUser != null
@@ -133,11 +144,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun LedgerApp(
     viewModel: LedgerViewModel,
@@ -251,6 +263,87 @@ fun LedgerApp(
             startDestination = "main_screen"
         ) {
             composable("main_screen") {
+                val reducedMotion = LocalReducedMotion.current
+                val density = LocalDensity.current
+                val edgeSwipeWidthPx = remember(density) { with(density) { 26.dp.toPx() } }
+                val dismissVelocityThresholdPx = remember(density) { with(density) { 850.dp.toPx() } }
+
+                var containerWidthPx by remember { mutableFloatStateOf(0f) }
+                val isDetailSelected = state.selectedCustomerWithBalance != null
+                var retainedCustomer by remember { mutableStateOf<CustomerWithBalance?>(state.selectedCustomerWithBalance) }
+                if (state.selectedCustomerWithBalance != null) {
+                    retainedCustomer = state.selectedCustomerWithBalance
+                }
+
+                // 0f = main tabs visible, 1f = customer detail fully pushed in
+                val detailProgress = remember { Animatable(if (isDetailSelected) 1f else 0f) }
+                var isInteractiveBackActive by remember { mutableStateOf(false) }
+
+                LaunchedEffect(isDetailSelected, reducedMotion) {
+                    if (isDetailSelected) {
+                        if (!isInteractiveBackActive) {
+                            if (reducedMotion) {
+                                detailProgress.snapTo(1f)
+                            } else {
+                                detailProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = AppMotion.navigationSpec(reducedMotion = false)
+                                )
+                            }
+                        }
+                    } else {
+                        if (detailProgress.value > 0f) {
+                            if (reducedMotion) {
+                                detailProgress.snapTo(0f)
+                            } else {
+                                detailProgress.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = AppMotion.navigationSpec(reducedMotion = false)
+                                )
+                            }
+                        }
+                        retainedCustomer = null
+                    }
+                }
+
+                val hasBlockingModalOverlay = isSpeedDialExpanded ||
+                    showQuickSaleDepositSheet ||
+                    showAddTransactionOrPersonSheet ||
+                    showAddRateItemSheet ||
+                    showAddTransactionDialog ||
+                    showAddCustomerDialog ||
+                    showNotesSheet
+
+                // Native Android 14+ Predictive Back + 3-button back for Customer Detail
+                PredictiveBackHandler(enabled = isDetailSelected && !hasBlockingModalOverlay) { backEvents ->
+                    try {
+                        isInteractiveBackActive = true
+                        backEvents.collect { backEvent ->
+                            detailProgress.snapTo((1f - backEvent.progress).coerceIn(0f, 1f))
+                        }
+                        isInteractiveBackActive = false
+                        if (reducedMotion) {
+                            detailProgress.snapTo(0f)
+                        } else {
+                            detailProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = AppMotion.navigationSpec(reducedMotion = false)
+                            )
+                        }
+                        viewModel.selectCustomer(null)
+                    } catch (_: CancellationException) {
+                        isInteractiveBackActive = false
+                        if (reducedMotion) {
+                            detailProgress.snapTo(1f)
+                        } else {
+                            detailProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = AppMotion.navigationSpec(reducedMotion = false)
+                            )
+                        }
+                    }
+                }
+
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.surface,
                     snackbarHost = {
@@ -291,99 +384,40 @@ fun LedgerApp(
                             .fillMaxSize()
                             .padding(innerPadding)
                             .consumeWindowInsets(innerPadding)
+                            .onSizeChanged { containerWidthPx = it.width.toFloat() }
                     ) {
-                        // Shared-axis + SharedTransitionLayout morph between Customer List and Customer Detail
-                        @OptIn(ExperimentalSharedTransitionApi::class)
-                        SharedTransitionLayout {
-                            val customerSharedScope = this
-                        AnimatedContent(
-                            targetState = state.selectedCustomerWithBalance,
-                            transitionSpec = {
-                                if (targetState != null) {
-                                    // Opening customer detail: slide in from right with spring + subtle scale
-                                    (slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> fullWidth / 3 },
-                                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f)
-                                    ) + fadeIn(animationSpec = tween(200))).togetherWith(
-                                        slideOutHorizontally(
-                                            targetOffsetX = { fullWidth -> -fullWidth / 5 },
-                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)
-                                        ) + fadeOut(animationSpec = tween(160))
-                                    )
-                                } else {
-                                    // Returning to main tabs: slide back from left with spring
-                                    (slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> -fullWidth / 4 },
-                                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f)
-                                    ) + fadeIn(animationSpec = tween(200))).togetherWith(
-                                        slideOutHorizontally(
-                                            targetOffsetX = { fullWidth -> fullWidth / 3 },
-                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)
-                                        ) + fadeOut(animationSpec = tween(160))
-                                    )
+                        // BASE LAYER: Main Tabs + Speed-Dial + Floating Pill Navigation
+                        // Parallax shifts left by 28% with an 8% black dim overlay as Customer Detail enters
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val width = if (containerWidthPx > 0f) containerWidthPx else size.width
+                                    translationX = -width * 0.28f * detailProgress.value
                                 }
-                            },
-                            label = "CustomerDetailSharedAxisTransition"
-                        ) { activeCustomerWithBalance ->
-                            val customerAnimatedScope = this@AnimatedContent
-                            if (activeCustomerWithBalance != null) {
-                                val selCustTransactions by viewModel.selectedCustomerTransactions.collectAsState(initial = emptyList())
-
-                                CustomerDetailScreen(
-                                    customerWithBalance = activeCustomerWithBalance,
-                                    transactions = selCustTransactions,
-                                    currencySymbol = state.currencySymbol,
-                                    businessName = state.businessName,
-                                    businessPhone = state.businessPhone,
-                                    businessAddress = state.businessAddress,
-                                    upiId = state.upiId,
-                                    invoices = state.invoices,
-                                    onBackClick = { viewModel.selectCustomer(null) },
-                                    onAddTransactionClick = { type ->
-                                        initialTxnType = type
-                                        showAddTransactionDialog = true
-                                    },
-                                    onDeleteTransaction = { txn -> viewModel.deleteTransaction(txn) },
-                                    onUpdateTransaction = { txn -> viewModel.updateTransaction(txn) },
-                                    onUpdateCustomer = { cust -> viewModel.updateCustomer(cust) },
-                                    onDeleteCustomer = { id -> viewModel.deleteCustomer(id) },
-                                    onDeleteSelectedTransactions = { txns -> viewModel.deleteSelectedTransactions(txns) },
-                                    onMergeTransactions = { custId, txnsToMerge, desc ->
-                                        viewModel.mergeCustomerTransactions(
-                                            customerId = custId,
-                                            transactionsToMerge = txnsToMerge,
-                                            customDescription = desc
-                                        )
-                                    },
-                                    onUnmergeTransaction = { txn ->
-                                        viewModel.unmergeCustomerTransaction(txn)
-                                    },
-                                    sharedTransitionScope = customerSharedScope,
-                                    animatedVisibilityScope = customerAnimatedScope
-                                )
-                            } else {
+                        ) {
                             AnimatedContent(
                                 targetState = selectedTab,
                                 transitionSpec = {
                                     if (targetState > initialState) {
                                         (slideInHorizontally(
                                             initialOffsetX = { width -> width / 3 },
-                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                        ) + fadeIn(animationSpec = tween(220))).togetherWith(
+                                            animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                                        ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180))).togetherWith(
                                             slideOutHorizontally(
                                                 targetOffsetX = { width -> -width / 3 },
-                                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                            ) + fadeOut(animationSpec = tween(180))
+                                                animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                                            ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
                                         )
                                     } else {
                                         (slideInHorizontally(
                                             initialOffsetX = { width -> -width / 3 },
-                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                        ) + fadeIn(animationSpec = tween(220))).togetherWith(
+                                            animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                                        ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180))).togetherWith(
                                             slideOutHorizontally(
                                                 targetOffsetX = { width -> width / 3 },
-                                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                            ) + fadeOut(animationSpec = tween(180))
+                                                animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                                            ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
                                         )
                                     }
                                 },
@@ -428,6 +462,7 @@ fun LedgerApp(
                                         },
                                         onDeleteSelectedCustomers = { ids -> viewModel.deleteSelectedCustomers(ids) },
                                         onTriggerCloudSync = { viewModel.triggerCloudSync() },
+                                        onShowMessage = { msg -> viewModel.showUserMessage(msg) },
                                         onDailyClosingClick = { viewModel.shareDailyClosing(context) },
                                         onOpenSettings = { selectedTab = 3 },
                                         onOpenNotes = { showNotesSheet = true },
@@ -436,9 +471,7 @@ fun LedgerApp(
                                             preselectedCustomerIdForQuickEntry = custId
                                             quickEntryType = txnType
                                             showQuickSaleDepositSheet = true
-                                        },
-                                        sharedTransitionScope = customerSharedScope,
-                                        animatedVisibilityScope = customerAnimatedScope
+                                        }
                                     )
 
                                     2 -> InvoicesScreen(
@@ -450,7 +483,9 @@ fun LedgerApp(
                                         },
                                         onDeleteInvoice = { inv -> viewModel.deleteInvoice(inv) },
                                         onUpdateInvoice = { inv -> viewModel.updateInvoice(inv) },
-                                        onDeleteSelectedInvoices = { invoices -> viewModel.deleteSelectedInvoices(invoices) }
+                                        onDeleteSelectedInvoices = { invoices -> viewModel.deleteSelectedInvoices(invoices) },
+                                        onTriggerCloudSync = { viewModel.triggerCloudSync() },
+                                        onShowMessage = { msg -> viewModel.showUserMessage(msg) }
                                     )
 
                                     3 -> ReportsSettingsScreen(
@@ -490,12 +525,9 @@ fun LedgerApp(
                                     )
                                 }
                             }
-                            }
-                        }
-                        }
 
                             // Expandable Speed-Dial FAB Menu (Visible on Tab 1 / Ledger)
-                            if (selectedTab == 1 && state.selectedCustomerWithBalance == null) {
+                            if (selectedTab == 1 && !isDetailSelected) {
                                 ExpandableSpeedDialFab(
                                     isExpanded = isSpeedDialExpanded,
                                     onToggleExpand = { isSpeedDialExpanded = !isSpeedDialExpanded },
@@ -517,15 +549,15 @@ fun LedgerApp(
 
                             // Floating Glassmorphic Pill Navigation Bar + FAB (Smoothly hidden while viewing a customer's history or in multi-selection mode)
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = !isRateItemSelectionMode && state.selectedCustomerWithBalance == null,
+                                visible = !isRateItemSelectionMode && !isDetailSelected,
                                 enter = slideInVertically(
                                     initialOffsetY = { it },
-                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)
-                                ) + fadeIn(animationSpec = tween(180)),
+                                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                                 exit = slideOutVertically(
                                     targetOffsetY = { it },
-                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)
-                                ) + fadeOut(animationSpec = tween(180)),
+                                    animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150)),
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             ) {
                                 FloatingPillNavigation(
@@ -548,11 +580,179 @@ fun LedgerApp(
                                     }
                                 )
                             }
+
+                            // Subtle 8% black dim overlay over underlying screen during Customer Detail presentation
+                            if (isDetailSelected || detailProgress.value > 0.001f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = 0.08f * detailProgress.value }
+                                        .background(Color.Black)
+                                )
+                            }
+                        }
+
+                        // FOREGROUND LAYER: iOS-style full-width slide-in Customer Detail + Left-Edge Interactive Swipe-Back
+                        val activeCustomerWithBalance = state.selectedCustomerWithBalance ?: retainedCustomer
+                        if (activeCustomerWithBalance != null && (isDetailSelected || detailProgress.value > 0.001f)) {
+                            val selCustTransactions by viewModel.selectedCustomerTransactions.collectAsState(initial = emptyList())
+                            val selCustArchivedTransactions by viewModel.selectedCustomerArchivedTransactions.collectAsState(initial = emptyList())
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(10f)
+                                    .graphicsLayer {
+                                        val width = if (containerWidthPx > 0f) containerWidthPx else size.width
+                                        translationX = width * (1f - detailProgress.value)
+                                    }
+                                    .pointerInput(isDetailSelected, containerWidthPx, reducedMotion) {
+                                        if (!isDetailSelected) return@pointerInput
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            // Strictly gate swipe-back to left edge so row gestures never conflict
+                                            if (down.position.x > edgeSwipeWidthPx) return@awaitEachGesture
+
+                                            val velocityTracker = VelocityTracker()
+                                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+                                            var totalDx = 0f
+                                            var totalDy = 0f
+                                            var lockedBackSwipe = false
+
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: event.changes.firstOrNull()
+                                                    ?: break
+
+                                                if (!change.pressed) {
+                                                    if (lockedBackSwipe) {
+                                                        val velocityX = velocityTracker.calculateVelocity().x
+                                                        val draggedFraction = 1f - detailProgress.value
+                                                        val shouldDismiss = draggedFraction > 0.35f || velocityX > dismissVelocityThresholdPx
+                                                        isInteractiveBackActive = false
+                                                        scope.launch {
+                                                            if (shouldDismiss) {
+                                                                if (reducedMotion) {
+                                                                    detailProgress.snapTo(0f)
+                                                                } else {
+                                                                    detailProgress.animateTo(
+                                                                        targetValue = 0f,
+                                                                        animationSpec = AppMotion.navigationSpec(reducedMotion = false)
+                                                                    )
+                                                                }
+                                                                viewModel.selectCustomer(null)
+                                                            } else {
+                                                                if (reducedMotion) {
+                                                                    detailProgress.snapTo(1f)
+                                                                } else {
+                                                                    detailProgress.animateTo(
+                                                                        targetValue = 1f,
+                                                                        animationSpec = AppMotion.navigationSpec(reducedMotion = false)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    break
+                                                }
+
+                                                val delta = change.positionChange()
+                                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                                                if (!lockedBackSwipe) {
+                                                    totalDx += delta.x
+                                                    totalDy += delta.y
+                                                    val absDx = abs(totalDx)
+                                                    val absDy = abs(totalDy)
+                                                    if (absDy > touchSlop && absDy >= absDx) {
+                                                        break
+                                                    }
+                                                    if (totalDx < -touchSlop) {
+                                                        break
+                                                    }
+                                                    if (totalDx > touchSlop && totalDx > absDy * 1.4f) {
+                                                        lockedBackSwipe = true
+                                                        isInteractiveBackActive = true
+                                                        change.consume()
+                                                        val width = containerWidthPx.coerceAtLeast(1f)
+                                                        val fraction = (totalDx / width).coerceIn(0f, 1f)
+                                                        scope.launch { detailProgress.snapTo(1f - fraction) }
+                                                    }
+                                                } else {
+                                                    change.consume()
+                                                    totalDx = (totalDx + delta.x).coerceAtLeast(0f)
+                                                    val width = containerWidthPx.coerceAtLeast(1f)
+                                                    val fraction = (totalDx / width).coerceIn(0f, 1f)
+                                                    scope.launch { detailProgress.snapTo(1f - fraction) }
+                                                }
+                                            }
+                                        }
+                                    }
+                            ) {
+                                CustomerDetailScreen(
+                                    customerWithBalance = activeCustomerWithBalance,
+                                    transactions = selCustTransactions,
+                                    archivedTransactions = selCustArchivedTransactions,
+                                    currencySymbol = state.currencySymbol,
+                                    businessName = state.businessName,
+                                    businessPhone = state.businessPhone,
+                                    businessAddress = state.businessAddress,
+                                    upiId = state.upiId,
+                                    invoices = state.invoices,
+                                    isLoading = state.syncState.status == com.example.sync.SyncStatus.SYNCING || state.isCheckingAuth,
+                                    onBackClick = { viewModel.selectCustomer(null) },
+                                    onAddTransactionClick = { type ->
+                                        initialTxnType = type
+                                        showAddTransactionDialog = true
+                                    },
+                                    onDeleteTransaction = { txn -> viewModel.deleteTransaction(txn) },
+                                    onUpdateTransaction = { txn -> viewModel.updateTransaction(txn) },
+                                    onUpdateCustomer = { cust -> viewModel.updateCustomer(cust) },
+                                    onDeleteCustomer = { id -> viewModel.deleteCustomer(id) },
+                                    onDeleteSelectedTransactions = { txns -> viewModel.deleteSelectedTransactions(txns) },
+                                    onMergeTransactions = { custId, txnsToMerge, desc ->
+                                        viewModel.mergeCustomerTransactions(
+                                            customerId = custId,
+                                            transactionsToMerge = txnsToMerge,
+                                            customDescription = desc
+                                        )
+                                    },
+                                    onUnmergeTransaction = { txn ->
+                                        viewModel.unmergeCustomerTransaction(txn)
+                                    },
+                                    onClearAndStartFresh = {
+                                        viewModel.clearAndStartFreshCustomerLedger(activeCustomerWithBalance.customer.id)
+                                    }
+                                )
+
+                                // Subtle iOS left-edge separation shadow while in transit
+                                if (detailProgress.value in 0.001f..0.999f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .fillMaxHeight()
+                                            .width(12.dp)
+                                            .graphicsLayer { translationX = -size.width }
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    colors = listOf(
+                                                        Color.Transparent,
+                                                        Color.Black.copy(alpha = 0.12f)
+                                                    )
+                                                )
+                                            )
+                                    )
+                                }
+                            }
                         }
                     }
+                }
 
                 // --- HARDWARE BACK BUTTON INTERCEPTION ---
-                // Intercept back gesture so modals, customer details, or subtabs are dismissed without exiting the app
+                // Intercept back gesture so modals or subtabs are dismissed without exiting the app
+                // (Customer detail back is handled by PredictiveBackHandler above)
                 if (isSpeedDialExpanded) {
                     BackHandler { isSpeedDialExpanded = false }
                 } else if (showQuickSaleDepositSheet) {
@@ -565,9 +765,7 @@ fun LedgerApp(
                     BackHandler { showAddTransactionDialog = false }
                 } else if (showAddCustomerDialog) {
                     BackHandler { showAddCustomerDialog = false }
-                } else if (state.selectedCustomerWithBalance != null) {
-                    BackHandler { viewModel.selectCustomer(null) }
-                } else if (selectedTab != 0) {
+                } else if (!isDetailSelected && selectedTab != 0) {
                     BackHandler { selectedTab = 0 }
                 }
 
@@ -676,18 +874,12 @@ fun LedgerApp(
                     visible = showNotesSheet,
                     enter = slideInVertically(
                         initialOffsetY = { fullHeight -> fullHeight },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ) + fadeIn(animationSpec = tween(220)),
+                        animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                    ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                     exit = slideOutVertically(
                         targetOffsetY = { fullHeight -> fullHeight },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    ) + fadeOut(animationSpec = tween(180)),
+                        animationSpec = AppMotion.navigationIntOffsetSpec(reducedMotion)
+                    ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150)),
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(200f)
@@ -697,6 +889,7 @@ fun LedgerApp(
                         customLabels = state.customNoteLabels,
                         customers = state.customers,
                         initialNoteIdToOpen = targetNoteIdForEditor,
+                        isLoading = state.syncState.status == com.example.sync.SyncStatus.SYNCING || state.isCheckingAuth,
                         onConsumeInitialNoteId = { targetNoteIdForEditor = null },
                         onSaveNote = { note -> viewModel.saveNote(note) },
                         onDeleteNotes = { notesToDelete -> viewModel.deleteNotesPermanently(notesToDelete) },

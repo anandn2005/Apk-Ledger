@@ -36,9 +36,14 @@ fun ScrollEdgeShadow(
     shadowHeight: Dp = 16.dp,
     baseColor: Color = MaterialTheme.colorScheme.background
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val shadowAlpha by animateFloatAsState(
         targetValue = if (isScrolled) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = if (isScrolled) {
+            AppMotion.fadeInSpec(reducedMotion, durationMillis = 180)
+        } else {
+            AppMotion.fadeOutSpec(reducedMotion, durationMillis = 150)
+        },
         label = "ScrollShadowAlpha"
     )
 

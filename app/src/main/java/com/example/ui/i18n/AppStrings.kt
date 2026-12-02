@@ -1015,6 +1015,419 @@ object AppStrings {
         AppLanguage.RUSSIAN -> "Без названия"
         else -> "Untitled Note"
     }
+
+    // --- CUSTOMER SORTING (SINGLE ICON CYCLE) ---
+    fun sortRecent(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "हालिया"
+        AppLanguage.SPANISH -> "Recientes"
+        AppLanguage.CHINESE -> "最近"
+        AppLanguage.RUSSIAN -> "Недавние"
+        else -> "Recent"
+    }
+
+    fun sortHighestDue(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सबसे ज़्यादा बकाया"
+        AppLanguage.SPANISH -> "Mayor deuda"
+        AppLanguage.CHINESE -> "最高欠款"
+        AppLanguage.RUSSIAN -> "Наибольший долг"
+        else -> "Highest Due"
+    }
+
+    fun sortOldestDue(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सबसे पुराना बकाया"
+        AppLanguage.SPANISH -> "Deuda más antigua"
+        AppLanguage.CHINESE -> "最早欠款"
+        AppLanguage.RUSSIAN -> "Самый старый долг"
+        else -> "Oldest Due"
+    }
+
+    fun sortByArea(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "क्षेत्र के अनुसार"
+        AppLanguage.SPANISH -> "Por zona"
+        AppLanguage.CHINESE -> "按区域"
+        AppLanguage.RUSSIAN -> "По району"
+        else -> "By Area"
+    }
+
+    fun sortByName(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "नाम के अनुसार"
+        AppLanguage.SPANISH -> "Por nombre"
+        AppLanguage.CHINESE -> "按名称"
+        AppLanguage.RUSSIAN -> "По имени"
+        else -> "By Name"
+    }
+
+    fun sortedByLabel(sortName: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "क्रम: $sortName"
+        AppLanguage.SPANISH -> "Ordenado: $sortName"
+        AppLanguage.CHINESE -> "排序：$sortName"
+        AppLanguage.RUSSIAN -> "Сортировка: $sortName"
+        else -> "Sorted by: $sortName"
+    }
+
+    fun sortCustomersActionDesc(sortName: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "ग्राहक क्रम बदलें ($sortName)"
+        AppLanguage.SPANISH -> "Cambiar orden de clientes ($sortName)"
+        AppLanguage.CHINESE -> "切换客户排序 ($sortName)"
+        AppLanguage.RUSSIAN -> "Изменить сортировку ($sortName)"
+        else -> "Cycle customer sort ($sortName)"
+    }
+
+    // --- COMPACT LEDGER & CLEAR / ARCHIVE ---
+    fun compactView(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "संक्षिप्त देखें"
+        AppLanguage.SPANISH -> "Vista compacta"
+        AppLanguage.CHINESE -> "紧凑视图"
+        AppLanguage.RUSSIAN -> "Компактный вид"
+        else -> "Compact"
+    }
+
+    fun compactLedgerTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "संक्षिप्त खाता और आर्काइव"
+        AppLanguage.SPANISH -> "Libro compacto y archivo"
+        AppLanguage.CHINESE -> "紧凑账本与归档"
+        AppLanguage.RUSSIAN -> "Компактный журнал и архив"
+        else -> "Compact Ledger & Archive"
+    }
+
+    fun compactLedgerInfo(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "मूल प्रविष्टियां सुरक्षित रहती हैं और बकाया नहीं बदलता।"
+        AppLanguage.SPANISH -> "Los registros originales no se borran ni cambian el saldo."
+        AppLanguage.CHINESE -> "原始记录保持不变，客户余额不受影响。"
+        AppLanguage.RUSSIAN -> "Исходные записи не изменяются, баланс остаётся прежним."
+        else -> "Original entries stay untouched and customer balance does not change."
+    }
+
+    fun oldEntries30DaysTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "पुरानी प्रविष्टियां (30+ दिन)"
+        AppLanguage.SPANISH -> "Registros antiguos (30+ días)"
+        AppLanguage.CHINESE -> "30天以上旧记录"
+        AppLanguage.RUSSIAN -> "Старые записи (30+ дн.)"
+        else -> "Old Entries (30+ days)"
+    }
+
+    fun noOldEntries30Days(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "30 दिन से पुरानी कोई सक्रिय प्रविष्टि नहीं है।"
+        AppLanguage.SPANISH -> "No hay registros activos de más de 30 días."
+        AppLanguage.CHINESE -> "没有超过30天的活跃记录。"
+        AppLanguage.RUSSIAN -> "Нет активных записей старше 30 дней."
+        else -> "No active entries older than 30 days."
+    }
+
+    fun archivedSectionTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "आर्काइव किया गया"
+        AppLanguage.SPANISH -> "Archivado"
+        AppLanguage.CHINESE -> "已归档"
+        AppLanguage.RUSSIAN -> "Архив"
+        else -> "Archived"
+    }
+
+    fun noArchivedEntries(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई आर्काइव प्रविष्टि नहीं है।"
+        AppLanguage.SPANISH -> "Aún no hay registros archivados."
+        AppLanguage.CHINESE -> "暂无已归档记录。"
+        AppLanguage.RUSSIAN -> "Пока нет архивных записей."
+        else -> "No archived history yet."
+    }
+
+    fun clearAndStartFresh(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "साफ़ करें और नई शुरुआत करें"
+        AppLanguage.SPANISH -> "Limpiar y empezar de nuevo"
+        AppLanguage.CHINESE -> "清账并重新开始"
+        AppLanguage.RUSSIAN -> "Очистить и начать заново"
+        else -> "Clear & start fresh"
+    }
+
+    fun clearLedgerBalanceNotZeroMessage(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "नई शुरुआत के लिए पहले भुगतान दर्ज करें ताकि बकाया ₹0 हो जाए।"
+        AppLanguage.SPANISH -> "Registra el pago primero para que el saldo sea ₹0."
+        AppLanguage.CHINESE -> "请先记录收付款，待余额为 ₹0 后再重新开始。"
+        AppLanguage.RUSSIAN -> "Сначала запишите оплату, чтобы баланс стал ₹0."
+        else -> "Record payment first so the net balance is ₹0 before clearing."
+    }
+
+    fun clearLedgerConfirmTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "खाता साफ़ कर नई शुरुआत करें?"
+        AppLanguage.SPANISH -> "¿Limpiar y empezar de nuevo?"
+        AppLanguage.CHINESE -> "清账并重新开始？"
+        AppLanguage.RUSSIAN -> "Очистить и начать заново?"
+        else -> "Clear & start fresh?"
+    }
+
+    fun clearLedgerConfirmBody(count: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सभी $count सक्रिय प्रविष्टियां आर्काइव इतिहास में सुरक्षित चली जाएंगी (हटाई नहीं जाएंगी) और खाता ₹0 से नया शुरू होगा।"
+        AppLanguage.SPANISH -> "Los $count registros activos pasarán al historial archivado de solo lectura (sin borrarse) y el saldo empezará limpio en ₹0."
+        AppLanguage.CHINESE -> "全部 $count 条活跃记录将移入只读归档历史（不会删除），当前账本将从 ₹0 重新开始。"
+        AppLanguage.RUSSIAN -> "Все $count активных записей будут перенесены в архив (без удаления), а текущий журнал начнётся с ₹0."
+        else -> "All $count active entries will move to read-only Archived history (never deleted), leaving an empty ledger at ₹0."
+    }
+
+    fun ledgerClearedArchivedMessage(count: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "$count प्रविष्टियां आर्काइव की गईं — खाता साफ़ है"
+        AppLanguage.SPANISH -> "$count registros archivados — cuenta limpia"
+        AppLanguage.CHINESE -> "已归档 $count 条记录，账本已清空"
+        AppLanguage.RUSSIAN -> "Архивировано записей: $count — журнал очищен"
+        else -> "Archived $count entries — ledger cleared"
+    }
+
+    fun archivedRestoredMessage(count: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "$count आर्काइव प्रविष्टियां वापस लाई गईं"
+        AppLanguage.SPANISH -> "$count registros restaurados del archivo"
+        AppLanguage.CHINESE -> "已从归档恢复 $count 条记录"
+        AppLanguage.RUSSIAN -> "Восстановлено из архива: $count"
+        else -> "Restored $count archived entries"
+    }
+
+    fun noActiveEntriesToClear(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "साफ़ करने के लिए कोई सक्रिय प्रविष्टि नहीं है"
+        AppLanguage.SPANISH -> "No hay registros activos para archivar"
+        AppLanguage.CHINESE -> "没有可归档的活跃记录"
+        AppLanguage.RUSSIAN -> "Нет активных записей для архивации"
+        else -> "No active entries to clear"
+    }
+
+    fun includeArchivedInPdf(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "PDF में आर्काइव शामिल करें"
+        AppLanguage.SPANISH -> "Incluir archivados en el PDF"
+        AppLanguage.CHINESE -> "在 PDF 中包含已归档记录"
+        AppLanguage.RUSSIAN -> "Включить архив в PDF"
+        else -> "Include archived history in PDF"
+    }
+
+    fun sharePdfWithArchived(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "आर्काइव सहित PDF शेयर करें"
+        AppLanguage.SPANISH -> "Compartir PDF con archivo"
+        AppLanguage.CHINESE -> "分享含归档的 PDF"
+        AppLanguage.RUSSIAN -> "Поделиться PDF с архивом"
+        else -> "Share PDF with Archived"
+    }
+
+    fun entriesCountLabel(count: Int, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "$count प्रविष्टियां"
+        AppLanguage.SPANISH -> if (count == 1) "1 registro" else "$count registros"
+        AppLanguage.CHINESE -> "$count 条记录"
+        AppLanguage.RUSSIAN -> "$count зап."
+        else -> if (count == 1) "1 entry" else "$count entries"
+    }
+
+    fun hapticFeedback(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "हैप्टिक फीडबैक"
+        AppLanguage.SPANISH -> "Respuesta háptica"
+        AppLanguage.CHINESE -> "触感反馈"
+        AppLanguage.RUSSIAN -> "Тактильный отклик"
+        else -> "Haptic feedback"
+    }
+
+    fun hapticFeedbackSubtitle(enabled: Boolean, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> if (enabled) "क्रियाओं पर हल्का कंपन चालू है" else "कंपन बंद है"
+        AppLanguage.SPANISH -> if (enabled) "Vibración sutil al realizar acciones" else "Respuesta táctil desactivada"
+        AppLanguage.CHINESE -> if (enabled) "操作时提供轻柔触感" else "触感反馈已关闭"
+        AppLanguage.RUSSIAN -> if (enabled) "Лёгкая вибрация при действиях" else "Тактильный отклик отключён"
+        else -> if (enabled) "Subtle tactile feedback on actions" else "Haptic feedback is off"
+    }
+
+    // ---- Step 7: Calm Empty States, Search & Filter Strings ----
+
+    fun noResultsForQuery(query: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "\"$query\" के लिए कोई परिणाम नहीं"
+        AppLanguage.SPANISH -> "Sin resultados para \"$query\""
+        AppLanguage.CHINESE -> "未找到“$query”的结果"
+        AppLanguage.RUSSIAN -> "Нет результатов для «$query»"
+        else -> "No results for \"$query\""
+    }
+
+    fun noResultsSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "कोई अलग शब्द खोजकर देखें।"
+        AppLanguage.SPANISH -> "Prueba con otro término de búsqueda."
+        AppLanguage.CHINESE -> "请尝试其他搜索关键词。"
+        AppLanguage.RUSSIAN -> "Попробуйте другой поисковый запрос."
+        else -> "Try a different search term."
+    }
+
+    fun noMatchesTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "कोई मिलान नहीं"
+        AppLanguage.SPANISH -> "Sin coincidencias"
+        AppLanguage.CHINESE -> "没有匹配项"
+        AppLanguage.RUSSIAN -> "Нет совпадений"
+        else -> "No matches"
+    }
+
+    fun noMatchesSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "सक्रिय फ़िल्टर से कोई रिकॉर्ड मेल नहीं खाता।"
+        AppLanguage.SPANISH -> "Ningún elemento coincide con tus filtros."
+        AppLanguage.CHINESE -> "没有符合当前筛选条件的内容。"
+        AppLanguage.RUSSIAN -> "Нет записей, подходящих под фильтры."
+        else -> "No items match your active filters."
+    }
+
+    fun clearFilters(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "फ़िल्टर साफ़ करें"
+        AppLanguage.SPANISH -> "Borrar filtros"
+        AppLanguage.CHINESE -> "清除筛选"
+        AppLanguage.RUSSIAN -> "Сбросить фильтры"
+        else -> "Clear filters"
+    }
+
+    fun noCustomersTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई ग्राहक नहीं"
+        AppLanguage.SPANISH -> "Sin clientes aún"
+        AppLanguage.CHINESE -> "暂无客户"
+        AppLanguage.RUSSIAN -> "Пока нет клиентов"
+        else -> "No customers yet"
+    }
+
+    fun noCustomersSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "खाता शुरू करने के लिए अपना पहला ग्राहक जोड़ें।"
+        AppLanguage.SPANISH -> "Agrega tu primer cliente para registrar saldos."
+        AppLanguage.CHINESE -> "添加第一位客户以开始记账。"
+        AppLanguage.RUSSIAN -> "Добавьте первого клиента для учёта балансов."
+        else -> "Add your first customer to start tracking balances."
+    }
+
+    fun addCustomerAction(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "ग्राहक जोड़ें"
+        AppLanguage.SPANISH -> "Agregar cliente"
+        AppLanguage.CHINESE -> "添加客户"
+        AppLanguage.RUSSIAN -> "Добавить клиента"
+        else -> "Add customer"
+    }
+
+    fun noDateEntriesTitle(dateLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "$dateLabel के लिए कोई प्रविष्टि नहीं"
+        AppLanguage.SPANISH -> "Sin registros para $dateLabel"
+        AppLanguage.CHINESE -> "$dateLabel 暂无记录"
+        AppLanguage.RUSSIAN -> "Нет записей за $dateLabel"
+        else -> "No entries for $dateLabel"
+    }
+
+    fun noDateEntriesSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "इस तारीख की बिक्री या भुगतान जोड़ें।"
+        AppLanguage.SPANISH -> "Registra una venta o pago para esta fecha."
+        AppLanguage.CHINESE -> "为此日期添加一笔销售或收款记录。"
+        AppLanguage.RUSSIAN -> "Добавьте продажу или платёж за эту дату."
+        else -> "Record a sale or payment for this date."
+    }
+
+    fun addEntryForDateAction(dateLabel: String, lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "$dateLabel के लिए जोड़ें"
+        AppLanguage.SPANISH -> "Agregar para $dateLabel"
+        AppLanguage.CHINESE -> "添加到 $dateLabel"
+        AppLanguage.RUSSIAN -> "Добавить за $dateLabel"
+        else -> "Add entry for $dateLabel"
+    }
+
+    fun noItemsTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई आइटम नहीं"
+        AppLanguage.SPANISH -> "Sin artículos aún"
+        AppLanguage.CHINESE -> "暂无商品"
+        AppLanguage.RUSSIAN -> "Пока нет товаров"
+        else -> "No items yet"
+    }
+
+    fun noItemsSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "त्वरित बिलिंग के लिए आइटम और दरें जोड़ें।"
+        AppLanguage.SPANISH -> "Agrega artículos y precios para facturar rápido."
+        AppLanguage.CHINESE -> "添加商品和价格以便快速开单和查询。"
+        AppLanguage.RUSSIAN -> "Добавьте товары и цены для быстрого расчёта."
+        else -> "Add items and rates for quick billing and lookup."
+    }
+
+    fun addNewItemAction(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "नया आइटम जोड़ें"
+        AppLanguage.SPANISH -> "Agregar artículo"
+        AppLanguage.CHINESE -> "添加新商品"
+        AppLanguage.RUSSIAN -> "Добавить товар"
+        else -> "Add new item"
+    }
+
+    fun noTransactionsTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई लेन-देन नहीं"
+        AppLanguage.SPANISH -> "Sin transacciones aún"
+        AppLanguage.CHINESE -> "暂无交易记录"
+        AppLanguage.RUSSIAN -> "Пока нет операций"
+        else -> "No transactions yet"
+    }
+
+    fun noTransactionsSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "बिक्री या भुगतान दर्ज करने के लिए नीचे टैप करें।"
+        AppLanguage.SPANISH -> "Registra una venta o pago para iniciar este libro."
+        AppLanguage.CHINESE -> "记录一笔销售或收款以开始此账本。"
+        AppLanguage.RUSSIAN -> "Запишите продажу или платёж, чтобы начать учёт."
+        else -> "Record a sale or payment to start this ledger."
+    }
+
+    fun noInvoicesTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई बिल या रसीद नहीं"
+        AppLanguage.SPANISH -> "Sin facturas ni recibos"
+        AppLanguage.CHINESE -> "暂无账单或收据"
+        AppLanguage.RUSSIAN -> "Пока нет счетов и чеков"
+        else -> "No invoices yet"
+    }
+
+    fun noInvoicesSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "पहली रसीद या बिल बनाने के लिए '+' टैप करें।"
+        AppLanguage.SPANISH -> "Crea un recibo o factura para comenzar."
+        AppLanguage.CHINESE -> "创建一张账单或收据即可开始。"
+        AppLanguage.RUSSIAN -> "Создайте счёт или чек, чтобы начать."
+        else -> "Create a receipt or invoice to get started."
+    }
+
+    fun createInvoiceAction(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "बिल बनाएं"
+        AppLanguage.SPANISH -> "Crear factura"
+        AppLanguage.CHINESE -> "创建账单"
+        AppLanguage.RUSSIAN -> "Создать счёт"
+        else -> "Create invoice"
+    }
+
+    fun noPriceHistoryTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई मूल्य इतिहास नहीं"
+        AppLanguage.SPANISH -> "Sin historial de precios"
+        AppLanguage.CHINESE -> "暂无价格记录"
+        AppLanguage.RUSSIAN -> "Нет истории цен"
+        else -> "No price history yet"
+    }
+
+    fun noPriceHistorySubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "दरों में बदलाव देखने के लिए मूल्य जोड़ें।"
+        AppLanguage.SPANISH -> "Agrega un precio para seguir sus cambios."
+        AppLanguage.CHINESE -> "添加价格记录以跟踪价格变化。"
+        AppLanguage.RUSSIAN -> "Добавьте цену, чтобы отслеживать изменения."
+        else -> "Add a price point to track rate changes."
+    }
+
+    fun trashEmptyTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "ट्रैश खाली है"
+        AppLanguage.SPANISH -> "La papelera está vacía"
+        AppLanguage.CHINESE -> "回收站为空"
+        AppLanguage.RUSSIAN -> "Корзина пуста"
+        else -> "Trash is empty"
+    }
+
+    fun trashEmptySubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "हटाए गए रिकॉर्ड एक-टैप रिकवरी के लिए यहाँ दिखते हैं।"
+        AppLanguage.SPANISH -> "Los registros eliminados aparecen aquí para recuperarlos."
+        AppLanguage.CHINESE -> "已删除的记录会保存在这里以便恢复。"
+        AppLanguage.RUSSIAN -> "Удалённые записи хранятся здесь для восстановления."
+        else -> "Deleted records stay here for one-tap recovery."
+    }
+
+    fun noReportDataTitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "अभी कोई रिपोर्ट डेटा नहीं"
+        AppLanguage.SPANISH -> "Sin datos de reporte aún"
+        AppLanguage.CHINESE -> "暂无报表数据"
+        AppLanguage.RUSSIAN -> "Пока нет данных отчёта"
+        else -> "No report data yet"
+    }
+
+    fun noReportDataSubtitle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.HINDI -> "ग्राहक और बिल जोड़ने पर सारांश यहाँ दिखेगा।"
+        AppLanguage.SPANISH -> "Los resúmenes aparecerán al agregar actividad."
+        AppLanguage.CHINESE -> "添加客户和账单后，汇总将显示在此处。"
+        AppLanguage.RUSSIAN -> "Сводки появятся здесь по мере добавления записей."
+        else -> "Summaries appear here as you add activity."
+    }
 }
+
 
 

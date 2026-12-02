@@ -16,9 +16,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
@@ -50,8 +50,16 @@ import com.example.ui.Formatters
 import android.app.DatePickerDialog
 import java.util.Calendar
 import com.example.ui.screens.PricePoint
+import com.example.ui.theme.AmountTextStyle
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
 import com.example.ui.theme.CreditGreen
+import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DebitRed
+import com.example.ui.theme.SurfaceLight
+import com.example.ui.theme.restingCardBorder
+import com.example.ui.theme.softCardShadow
+import com.example.ui.theme.tabularNumbers
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -66,24 +74,25 @@ import java.util.*
 @Composable
 fun FluentCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
-    elevation: Dp = 10.dp,
+    shape: Shape = AppShapes.Large,
+    elevation: Dp = CardElevations.Resting,
     contentPadding: PaddingValues = PaddingValues(20.dp),
     border: BorderStroke? = null,
     backgroundColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val defaultBg = backgroundColor ?: Color.White
+    val isDark = isAppInDarkTheme()
+    val defaultBg = backgroundColor ?: MaterialTheme.colorScheme.surface
+    val resolvedBorder = border ?: restingCardBorder(isDark = isDark)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = elevation,
+            .softCardShadow(
+                isDark = isDark,
                 shape = shape,
-                ambientColor = Color(0x08000000),
-                spotColor = Color(0x10000000)
+                elevation = elevation
             )
             .then(
                 if (onClick != null) {
@@ -98,7 +107,7 @@ fun FluentCard(
         color = defaultBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = border
+        border = resolvedBorder
     ) {
         Column(
             modifier = Modifier
@@ -239,17 +248,15 @@ fun SegmentedDateInput(
 
     val isDark = isAppInDarkTheme()
     val effectiveError = isError || softValidationFailed
-    val AccentGreen = Color(0xFF379358)
-    val BorderGreenGray = Color(0xFFE3EFE6)
-    val DarkBorder = Color(0xFF3A3A3C)
-    val textPrimary = if (isDark) Color.White else Color(0xFF1B2E22)
-    val textSecondary = Color(0xFF8E8E93)
-    val containerBg = if (isDark) Color(0xFF1C1C1E) else Color.White
+    val AccentGreen = MaterialTheme.colorScheme.primary
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val containerBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 
     val borderColor = when {
         effectiveError -> MaterialTheme.colorScheme.error
         isAnyFocused -> AccentGreen
-        else -> if (isDark) DarkBorder else BorderGreenGray
+        else -> com.example.ui.theme.restingCardBorderColor(isDark)
     }
     val borderWidth = if (isAnyFocused || effectiveError) 1.5.dp else 1.dp
 
@@ -258,7 +265,7 @@ fun SegmentedDateInput(
             Text(
                 text = label,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = textSecondary,
                 letterSpacing = 0.8.sp,
                 modifier = Modifier.padding(bottom = 6.dp)
@@ -266,17 +273,14 @@ fun SegmentedDateInput(
         }
 
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = AppShapes.Medium,
             color = containerBg,
             border = BorderStroke(borderWidth, borderColor),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
-                .shadow(
-                    elevation = if (isAnyFocused) 2.dp else 0.5.dp,
-                    shape = RoundedCornerShape(12.dp),
-                    spotColor = if (isAnyFocused) AccentGreen.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.05f)
-                )
         ) {
             Row(
                 modifier = Modifier
@@ -290,7 +294,7 @@ fun SegmentedDateInput(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CalendarToday,
+                        imageVector = Icons.Outlined.CalendarToday,
                         contentDescription = "Pick Date from Calendar",
                         tint = if (isAnyFocused) AccentGreen else textSecondary,
                         modifier = Modifier.size(18.dp)
@@ -321,11 +325,10 @@ fun SegmentedDateInput(
                             .focusRequester(dayFocusRequester)
                             .onFocusChanged { isDayFocused = it.isFocused }
                             .testTag("date_input_day"),
-                        textStyle = TextStyle(
+                        textStyle = AmountTextStyle.copy(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
-                            fontFeatureSettings = "tnum",
                             color = textPrimary
                         ),
                         keyboardOptions = KeyboardOptions(
@@ -342,11 +345,10 @@ fun SegmentedDateInput(
                                 if (day.isEmpty()) {
                                     Text(
                                         text = "DD",
-                                        style = TextStyle(
+                                        style = AmountTextStyle.copy(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             textAlign = TextAlign.Center,
-                                            fontFeatureSettings = "tnum",
                                             color = textSecondary.copy(alpha = 0.5f)
                                         )
                                     )
@@ -359,7 +361,7 @@ fun SegmentedDateInput(
                     Text(
                         text = "/",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = textSecondary.copy(alpha = 0.5f),
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
@@ -393,11 +395,10 @@ fun SegmentedDateInput(
                                 } else false
                             }
                             .testTag("date_input_month"),
-                        textStyle = TextStyle(
+                        textStyle = AmountTextStyle.copy(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
-                            fontFeatureSettings = "tnum",
                             color = textPrimary
                         ),
                         keyboardOptions = KeyboardOptions(
@@ -414,11 +415,10 @@ fun SegmentedDateInput(
                                 if (month.isEmpty()) {
                                     Text(
                                         text = "MM",
-                                        style = TextStyle(
+                                        style = AmountTextStyle.copy(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             textAlign = TextAlign.Center,
-                                            fontFeatureSettings = "tnum",
                                             color = textSecondary.copy(alpha = 0.5f)
                                         )
                                     )
@@ -431,7 +431,7 @@ fun SegmentedDateInput(
                     Text(
                         text = "/",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = textSecondary.copy(alpha = 0.5f),
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
@@ -466,11 +466,10 @@ fun SegmentedDateInput(
                                 } else false
                             }
                             .testTag("date_input_year"),
-                        textStyle = TextStyle(
+                        textStyle = AmountTextStyle.copy(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
-                            fontFeatureSettings = "tnum",
                             color = textPrimary
                         ),
                         keyboardOptions = KeyboardOptions(
@@ -494,11 +493,10 @@ fun SegmentedDateInput(
                                 if (year.isEmpty()) {
                                     Text(
                                         text = "YYYY",
-                                        style = TextStyle(
+                                        style = AmountTextStyle.copy(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             textAlign = TextAlign.Center,
-                                            fontFeatureSettings = "tnum",
                                             color = textSecondary.copy(alpha = 0.5f)
                                         )
                                     )
@@ -522,7 +520,7 @@ fun SegmentedDateInput(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = "Clear Date",
                             tint = textSecondary.copy(alpha = 0.6f),
                             modifier = Modifier.size(16.dp)
@@ -563,13 +561,11 @@ fun FluentDateInputField(
 ) {
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
-    val AccentGreen = Color(0xFF379358)
-    val AccentGreenLight = Color(0xFFEAF6ED)
-    val BorderGreenGray = Color(0xFFE3EFE6)
-    val DarkBorder = Color(0xFF3A3A3C)
-    val textPrimary = if (isDark) Color.White else Color(0xFF1C1C1E)
-    val textSecondary = Color(0xFF8E8E93)
-    val containerBg = if (isDark) Color(0xFF1C1C1E) else Color.White
+    val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
+    val AccentGreen = MaterialTheme.colorScheme.primary
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val containerBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 
     val launchPicker = {
         val currentTs = Formatters.parseDate(value) ?: System.currentTimeMillis()
@@ -601,7 +597,7 @@ fun FluentDateInputField(
             Text(
                 text = label,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = textSecondary,
                 letterSpacing = 0.8.sp,
                 modifier = Modifier.padding(bottom = 6.dp)
@@ -612,18 +608,18 @@ fun FluentDateInputField(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(AppShapes.Medium)
                 .border(
                     BorderStroke(
                         if (isError) 1.5.dp else 1.dp,
-                        if (isError) MaterialTheme.colorScheme.error else (if (isDark) DarkBorder else BorderGreenGray)
+                        if (isError) MaterialTheme.colorScheme.error else com.example.ui.theme.restingCardBorderColor(isDark)
                     ),
-                    RoundedCornerShape(12.dp)
+                    AppShapes.Medium
                 )
                 .clickable { launchPicker() }
                 .testTag("fluent_date_selector_field"),
             color = containerBg,
-            shape = RoundedCornerShape(12.dp)
+            shape = AppShapes.Medium
         ) {
             Row(
                 modifier = Modifier
@@ -640,21 +636,23 @@ fun FluentDateInputField(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .background(if (isDark) AccentGreen.copy(alpha = 0.2f) else AccentGreenLight, CircleShape),
+                            .background(ledgerColors.creditContainer, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CalendarToday,
+                            imageVector = Icons.Outlined.CalendarToday,
                             contentDescription = "Select Date",
-                            tint = AccentGreen,
+                            tint = ledgerColors.creditStrong,
                             modifier = Modifier.size(16.dp)
                         )
                     }
 
                     Text(
                         text = if (value.isNotBlank()) value else "Select Date",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AmountTextStyle.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = if (value.isNotBlank()) textPrimary else textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -662,7 +660,7 @@ fun FluentDateInputField(
                 }
 
                 Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
+                    imageVector = Icons.Outlined.ArrowDropDown,
                     contentDescription = "Open Date Selector",
                     tint = textSecondary,
                     modifier = Modifier.size(20.dp)
@@ -689,6 +687,7 @@ fun FluentDateInputField(
 fun FluentPriceHistoryChart(
     history: List<PricePoint>,
     currencySymbol: String = "$",
+    fallbackQty: Double? = null,
     modifier: Modifier = Modifier
 ) {
     if (history.isEmpty()) return
@@ -697,25 +696,32 @@ fun FluentPriceHistoryChart(
     val sortedPoints = remember(history) {
         history.sortedBy { it.date }
     }
+    val effectiveBuyPrices = remember(sortedPoints, fallbackQty) {
+        sortedPoints.map { pt ->
+            com.example.data.RatePricingHelper.computeEntryPerUnitBuyPrice(
+                buyRate = pt.buyRate,
+                entryQty = pt.qty,
+                fallbackQty = fallbackQty
+            )
+        }
+    }
 
     val isDark = isAppInDarkTheme()
+    val ledgerColors = com.example.ui.theme.LocalLedgerColors.current
     val gridLineColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-    val textLabelColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val textLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(AppShapes.Large)
             .background(
                 if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
             )
             .border(
-                BorderStroke(
-                    1.dp,
-                    if (isDark) Color.White.copy(alpha = 0.1f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                ),
-                RoundedCornerShape(16.dp)
+                restingCardBorder(isDark = isDark),
+                AppShapes.Large
             )
             .padding(14.dp)
     ) {
@@ -728,7 +734,7 @@ fun FluentPriceHistoryChart(
             Text(
                 text = "Price History",
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
@@ -746,13 +752,13 @@ fun FluentPriceHistoryChart(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(DebitRed)
+                            .background(ledgerColors.debit)
                     )
                     Text(
-                        text = "Buy Price",
+                        text = "Buy/unit",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = DebitRed
+                        color = ledgerColors.debitStrong
                     )
                 }
 
@@ -765,13 +771,13 @@ fun FluentPriceHistoryChart(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(CreditGreen)
+                            .background(ledgerColors.credit)
                     )
                     Text(
                         text = "Sell Price",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = CreditGreen
+                        color = ledgerColors.creditStrong
                     )
                 }
             }
@@ -871,7 +877,7 @@ fun FluentPriceHistoryChart(
                 val plotWidth = canvasWidth - paddingLeft - paddingRight
                 val plotHeight = canvasHeight - paddingTop - paddingBottom
 
-                val allBuy = sortedPoints.map { it.buyRate }
+                val allBuy = effectiveBuyPrices
                 val allSell = sortedPoints.map { it.sellPrice }
                 val allValues = allBuy + allSell
 
@@ -905,7 +911,7 @@ fun FluentPriceHistoryChart(
                 if (sortedPoints.size == 1) {
                     val pt = sortedPoints[0]
                     val x = getX(0, 1)
-                    val yBuy = normalizeY(pt.buyRate)
+                    val yBuy = normalizeY(effectiveBuyPrices[0])
                     val ySell = normalizeY(pt.sellPrice)
 
                     // Sell dot (Green)
@@ -922,7 +928,7 @@ fun FluentPriceHistoryChart(
                 sortedPoints.forEachIndexed { i, pt ->
                     val x = getX(i, sortedPoints.size)
                     val ySell = normalizeY(pt.sellPrice)
-                    val yBuy = normalizeY(pt.buyRate)
+                    val yBuy = normalizeY(effectiveBuyPrices[i])
 
                     if (i == 0) {
                         sellPath.moveTo(x, ySell)
@@ -963,7 +969,7 @@ fun FluentPriceHistoryChart(
                 sortedPoints.forEachIndexed { i, pt ->
                     val x = getX(i, sortedPoints.size)
                     val ySell = normalizeY(pt.sellPrice)
-                    val yBuy = normalizeY(pt.buyRate)
+                    val yBuy = normalizeY(effectiveBuyPrices[i])
                     val isSel = selectedIndex == i
 
                     if (isSel) {
@@ -981,18 +987,26 @@ fun FluentPriceHistoryChart(
                 }
             }
 
-            // Minimalist Floating Tooltip displaying Buy Price & Sell Price
+            // Minimalist Floating Tooltip displaying Buy/unit & Sell Price
             if (selectedIndex != null && selectedIndex!! in sortedPoints.indices) {
-                val selPt = sortedPoints[selectedIndex!!]
+                val selIdx = selectedIndex!!
+                val selPt = sortedPoints[selIdx]
+                val selPerUnitBuy = effectiveBuyPrices[selIdx]
                 val sdf = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceColorAtElevation(4.dp),
-                    shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                    shape = AppShapes.Medium,
+                    color = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    border = restingCardBorder(isDark = isDark),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 2.dp)
+                        .softCardShadow(
+                            isDark = isDark,
+                            shape = AppShapes.Medium,
+                            elevation = CardElevations.Floating
+                        )
                         .clickable { selectedIndex = null }
                 ) {
                     Row(
@@ -1002,7 +1016,7 @@ fun FluentPriceHistoryChart(
                     ) {
                         Text(
                             text = sdf.format(Date(selPt.date)),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                             color = textLabelColor,
                             fontWeight = FontWeight.Medium
                         )
@@ -1013,9 +1027,9 @@ fun FluentPriceHistoryChart(
                         ) {
                             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(DebitRed))
                             Text(
-                                text = "Buy: $currencySymbol${String.format(java.util.Locale.US, "%.2f", selPt.buyRate)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
+                                text = "Buy: ${com.example.ui.Formatters.formatCurrency(selPerUnitBuy, currencySymbol)}",
+                                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                fontWeight = FontWeight.SemiBold,
                                 color = DebitRed
                             )
                         }
@@ -1027,8 +1041,8 @@ fun FluentPriceHistoryChart(
                             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(CreditGreen))
                             Text(
                                 text = "Sell: $currencySymbol${String.format(java.util.Locale.US, "%.2f", selPt.sellPrice)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                fontWeight = FontWeight.SemiBold,
                                 color = CreditGreen
                             )
                         }
@@ -1050,13 +1064,13 @@ fun FluentPriceHistoryChart(
 
             Text(
                 text = sdf.format(Date(firstDate)),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                 color = textLabelColor
             )
             if (sortedPoints.size > 1) {
                 Text(
                     text = sdf.format(Date(lastDate)),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                     color = textLabelColor,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1066,20 +1080,20 @@ fun FluentPriceHistoryChart(
 }
 
 /**
- * Reusable Glassmorphic styling utilities for modal sheets, dialog cards, and bottom containers
+ * Reusable translucent bar styling utilities (no blur library) for top bars,
+ * floating navigation pills, and modal overlays.
  */
 fun getGlassSpecularBorderBrush(isDarkMode: Boolean): Brush {
     return Brush.verticalGradient(
         listOf(
-            Color.White.copy(alpha = if (isDarkMode) 0.35f else 0.85f),
-            Color.White.copy(alpha = if (isDarkMode) 0.12f else 0.35f),
-            Color.White.copy(alpha = if (isDarkMode) 0.04f else 0.10f),
-            Color.Transparent
+            if (isDarkMode) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.10f),
+            if (isDarkMode) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
         )
     )
 }
 
-fun getGlassSurfaceColor(isDarkMode: Boolean): Color {
-    return if (isDarkMode) Color(0xCC1A1A1A) else Color(0xCCFFFFFF)
+fun getGlassSurfaceColor(isDarkMode: Boolean, baseColor: Color? = null): Color {
+    val resolved = baseColor ?: if (isDarkMode) DarkSurface else SurfaceLight
+    return resolved.copy(alpha = if (isDarkMode) 0.92f else 0.90f)
 }
 

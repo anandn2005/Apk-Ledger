@@ -114,6 +114,10 @@ class AppPreferencesManager(context: Context) {
         get() = prefs.getBoolean("is_dark_mode", false)
         set(value) = prefs.edit().putBoolean("is_dark_mode", value).apply()
 
+    var isHapticFeedbackEnabled: Boolean
+        get() = prefs.getBoolean("haptic_feedback_enabled", true)
+        set(value) = prefs.edit().putBoolean("haptic_feedback_enabled", value).apply()
+
     var categoryIconMapJson: String
         get() = prefs.getString("category_icon_map_json", "{}") ?: "{}"
         set(value) = prefs.edit().putString("category_icon_map_json", value).apply()

@@ -32,11 +32,20 @@ interface LedgerDao {
     suspend fun deleteCustomersByIds(ids: List<String>)
 
     // --- TRANSACTIONS ---
-    @Query("SELECT * FROM transactions ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE isArchived = 0 ORDER BY date DESC")
     fun getAllTransactions(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE customerId = :customerId ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE customerId = :customerId AND isArchived = 0 ORDER BY date DESC")
     fun getTransactionsForCustomer(customerId: String): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE customerId = :customerId AND isArchived = 1 ORDER BY date DESC")
+    fun getArchivedTransactionsForCustomer(customerId: String): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE customerId = :customerId AND isArchived = 0 ORDER BY date DESC")
+    suspend fun getActiveTransactionsForCustomerList(customerId: String): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE id IN (:ids)")
+    suspend fun getTransactionsByIds(ids: List<String>): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getTransactionById(id: String): TransactionEntity?
@@ -59,6 +68,40 @@ interface LedgerDao {
     @Query("DELETE FROM transactions WHERE customerId = :customerId")
     suspend fun deleteTransactionsForCustomer(customerId: String)
 
+    @Query("UPDATE transactions SET isArchived = 1, archivedAt = :archivedAt, lastUpdated = :updatedAt WHERE customerId = :customerId AND isArchived = 0")
+    suspend fun markCustomerTransactionsArchived(customerId: String, archivedAt: Long, updatedAt: Long)
+
+    @Query("UPDATE transactions SET isArchived = 0, archivedAt = 0, lastUpdated = :updatedAt WHERE id IN (:ids)")
+    suspend fun unarchiveTransactionsByIds(ids: List<String>, updatedAt: Long)
+
+    @Transaction
+    suspend fun archiveCustomerActiveTransactions(
+        customerId: String,
+        archivedAt: Long,
+        updatedAt: Long
+    ): List<TransactionEntity> {
+        val active = getActiveTransactionsForCustomerList(customerId)
+        if (active.isEmpty()) return emptyList()
+        markCustomerTransactionsArchived(customerId, archivedAt, updatedAt)
+        return active.map {
+            it.copy(
+                isArchived = true,
+                archivedAt = archivedAt,
+                lastUpdated = updatedAt
+            )
+        }
+    }
+
+    @Transaction
+    suspend fun restoreArchivedTransactions(
+        ids: List<String>,
+        updatedAt: Long
+    ): List<TransactionEntity> {
+        if (ids.isEmpty()) return emptyList()
+        unarchiveTransactionsByIds(ids, updatedAt)
+        return getTransactionsByIds(ids)
+    }
+
     @Transaction
     suspend fun replaceTransactions(
         deleteIds: List<String>,
@@ -72,7 +115,7 @@ interface LedgerDao {
         }
     }
 
-    @Query("SELECT * FROM transactions WHERE date >= :startDate AND date <= :endDate ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE isArchived = 0 AND date >= :startDate AND date <= :endDate ORDER BY date DESC")
     suspend fun getTransactionsForDateRange(startDate: Long, endDate: Long): List<TransactionEntity>
 
     // --- INVOICES ---

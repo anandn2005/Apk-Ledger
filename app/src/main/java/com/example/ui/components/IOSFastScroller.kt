@@ -42,10 +42,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -54,6 +52,9 @@ import kotlin.math.roundToInt
 
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.layout.onSizeChanged
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
+import com.example.ui.theme.softCardShadow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -81,12 +82,10 @@ fun IosScrollbarPill(
 
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
 
     var isVisible by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
-    var lastHapticIndex by remember { mutableIntStateOf(-1) }
     var trackHeightPx by remember { mutableFloatStateOf(0f) }
 
     // Observe only scroll start/stop transitions — ZERO per-pixel coroutine restarts during fling
@@ -115,13 +114,15 @@ fun IosScrollbarPill(
         }
     }
 
-    // Opacity animation: fade in 150ms, fade out 220ms
+    // Opacity animation: fade in 150ms, fade out 180ms (instant under reduced motion)
+    val reducedMotion = LocalReducedMotion.current
     val pillAlpha by animateFloatAsState(
         targetValue = if (isVisible || isDragging) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (isVisible || isDragging) 150 else 220,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = if (isVisible || isDragging) {
+            AppMotion.fadeInSpec(reducedMotion, durationMillis = 150)
+        } else {
+            AppMotion.fadeOutSpec(reducedMotion, durationMillis = 180)
+        },
         label = "ios_pill_alpha"
     )
 
@@ -144,8 +145,8 @@ fun IosScrollbarPill(
         }
     }
 
-    val pillBackgroundColor = if (isDarkMode) Color(0xFF333336) else Color.White
-    val triangleColor = if (isDarkMode) Color.White else Color(0xFF1A1A1A)
+    val pillBackgroundColor = if (isDarkMode) com.example.ui.theme.LocalLedgerColors.current.surfaceLevel3 else MaterialTheme.colorScheme.surface
+    val triangleColor = MaterialTheme.colorScheme.onSurface
     val pillHeightDp = 48.dp
     val pillHeightPx = remember(density) { with(density) { pillHeightDp.toPx() } }
 
@@ -180,7 +181,6 @@ fun IosScrollbarPill(
                             dragProgress = computeScrollFraction()
                             isDragging = true
                             isVisible = true
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -196,10 +196,6 @@ fun IosScrollbarPill(
                                     dragProgress = newProgress
 
                                     val targetIndex = (newProgress * (totalItems - 1)).roundToInt().coerceIn(0, totalItems - 1)
-                                    if (targetIndex != lastHapticIndex) {
-                                        lastHapticIndex = targetIndex
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
 
                                     coroutineScope.launch {
                                         listState.scrollToItem(targetIndex)
@@ -219,13 +215,12 @@ fun IosScrollbarPill(
                         .padding(end = 6.dp)
                         .width(if (isDragging) 30.dp else 26.dp)
                         .height(pillHeightDp)
-                        .shadow(
-                            elevation = if (isDragging) 8.dp else 4.dp,
-                            shape = RoundedCornerShape(percent = 50),
-                            spotColor = Color(0x3D000000),
-                            ambientColor = Color(0x1A000000)
+                        .softCardShadow(
+                            isDark = isDarkMode,
+                            shape = AppShapes.Pill,
+                            elevation = CardElevations.Floating
                         )
-                        .clip(RoundedCornerShape(percent = 50))
+                        .clip(AppShapes.Pill)
                 ) {
                     val w = size.width
                     val h = size.height

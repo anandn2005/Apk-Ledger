@@ -73,7 +73,7 @@ object ExportUtils {
 
         // 2. TRANSACTIONS
         sb.append("\n# SECTION: TRANSACTIONS\n")
-        sb.append("id,customerId,amount,type,description,date,invoiceRef,paymentMethod,status,isMerged,mergedChildrenJson\n")
+        sb.append("id,customerId,amount,type,description,date,invoiceRef,paymentMethod,status,isMerged,mergedChildrenJson,isArchived,archivedAt\n")
         transactions.forEach { t ->
             sb.append(escapeCsv(t.id)).append(",")
             sb.append(escapeCsv(t.customerId)).append(",")
@@ -85,7 +85,9 @@ object ExportUtils {
             sb.append(escapeCsv(t.paymentMethod)).append(",")
             sb.append(escapeCsv(t.status)).append(",")
             sb.append(t.isMerged).append(",")
-            sb.append(escapeCsv(t.mergedChildrenJson)).append("\n")
+            sb.append(escapeCsv(t.mergedChildrenJson)).append(",")
+            sb.append(t.isArchived).append(",")
+            sb.append(t.archivedAt).append("\n")
         }
 
         // 3. INVOICES
@@ -193,6 +195,8 @@ object ExportUtils {
                             val isMerged = cols.getOrNull(9)?.toBooleanStrictOrNull()
                                 ?: paymentMethod.equals("MERGED", ignoreCase = true)
                             val mergedChildrenJson = cols.getOrNull(10)?.ifBlank { "[]" } ?: "[]"
+                            val isArchived = cols.getOrNull(11)?.toBooleanStrictOrNull() ?: false
+                            val archivedAt = cols.getOrNull(12)?.toLongOrNull() ?: 0L
                             transactions.add(
                                 TransactionEntity(
                                     id = id,
@@ -205,7 +209,9 @@ object ExportUtils {
                                     paymentMethod = paymentMethod,
                                     status = cols.getOrNull(8) ?: "COMPLETED",
                                     isMerged = isMerged,
-                                    mergedChildrenJson = mergedChildrenJson
+                                    mergedChildrenJson = mergedChildrenJson,
+                                    isArchived = isArchived,
+                                    archivedAt = archivedAt
                                 )
                             )
                         }

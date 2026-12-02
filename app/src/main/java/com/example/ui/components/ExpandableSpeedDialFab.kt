@@ -23,15 +23,21 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import com.example.ui.AppHaptics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-
-private val AccentGreen = Color(0xFF379358)
-private val TextPrimary = Color(0xFF1C1C1E)
+import com.example.ui.theme.AppShapes
+import com.example.ui.theme.CardElevations
+import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DarkTextPrimary
+import com.example.ui.theme.isAppInDarkTheme
+import com.example.ui.theme.restingCardBorder
+import com.example.ui.theme.softCardShadow
+import com.example.ui.theme.elevatedSurfaceColor
 
 /**
  * Expandable Speed-Dial FAB for LedgerMate.
@@ -46,8 +52,6 @@ fun ExpandableSpeedDialFab(
     onAddDepositClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
-
     // System Back Handler to collapse menu
     if (isExpanded) {
         BackHandler {
@@ -88,7 +92,6 @@ fun ExpandableSpeedDialFab(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         onToggleExpand()
                     }
             )
@@ -146,57 +149,94 @@ private fun AnimatedSpeedDialRow(
     testTag: String,
     onClick: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val reducedMotion = LocalReducedMotion.current
 
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
             initialOffsetY = { it / 2 },
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f)
-        ) + fadeIn(animationSpec = tween(150)) + scaleIn(
-            initialScale = 0.7f,
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f)
+            animationSpec = AppMotion.standardIntOffsetSpec(reducedMotion)
+        ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 160)) + scaleIn(
+            initialScale = 0.85f,
+            animationSpec = AppMotion.standardSpec(reducedMotion)
         ),
         exit = slideOutVertically(
             targetOffsetY = { it / 2 },
-            animationSpec = tween(100)
-        ) + fadeOut(animationSpec = tween(100)) + scaleOut(targetScale = 0.7f)
+            animationSpec = AppMotion.standardIntOffsetSpec(reducedMotion)
+        ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150)) + scaleOut(
+            targetScale = 0.85f,
+            animationSpec = AppMotion.standardSpec(reducedMotion)
+        )
     ) {
+        val isDark = isAppInDarkTheme()
+        val chipInteraction = remember { MutableInteractionSource() }
+        val fabInteraction = remember { MutableInteractionSource() }
+        val floatingBg = elevatedSurfaceColor(isDark)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Label Chip (White Pill with Soft Shadow)
+            // Label Chip (Floating Pill with Soft Shadow in light / subtle border in dark)
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color.White,
-                shadowElevation = 4.dp,
+                shape = AppShapes.Medium,
+                color = floatingBg,
+                border = restingCardBorder(isDark = isDark),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    .softCardShadow(
+                        isDark = isDark,
+                        shape = AppShapes.Medium,
+                        elevation = CardElevations.Floating
+                    )
+                    .pressScale(
+                        targetScale = 0.94f,
+                        interactionSource = chipInteraction,
+                        pressedAlpha = 0.85f
+                    )
+                    .clip(AppShapes.Medium)
+                    .clickable(
+                        interactionSource = chipInteraction,
+                        indication = null
+                    ) {
+                        AppHaptics.light(view)
                         onClick()
                     }
             ) {
                 Text(
                     text = label,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                 )
             }
 
-            // Mini-FAB (44dp Circle with White Background & Accent Green Icon)
+            // Mini-FAB (44dp Circle with Accent Green Icon)
             Surface(
                 shape = CircleShape,
-                color = Color.White,
-                shadowElevation = 5.dp,
+                color = floatingBg,
+                border = restingCardBorder(isDark = isDark),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
                 modifier = Modifier
                     .size(44.dp)
+                    .softCardShadow(
+                        isDark = isDark,
+                        shape = CircleShape,
+                        elevation = CardElevations.Floating
+                    )
+                    .pressScale(
+                        targetScale = 0.92f,
+                        interactionSource = fabInteraction
+                    )
                     .clip(CircleShape)
-                    .clickable {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    .clickable(
+                        interactionSource = fabInteraction,
+                        indication = null
+                    ) {
+                        AppHaptics.light(view)
                         onClick()
                     }
                     .testTag(testTag)
@@ -205,7 +245,7 @@ private fun AnimatedSpeedDialRow(
                     Icon(
                         imageVector = icon,
                         contentDescription = label,
-                        tint = AccentGreen,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                 }

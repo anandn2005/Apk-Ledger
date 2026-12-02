@@ -24,18 +24,17 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,11 +46,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import com.example.ui.AppHaptics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -68,15 +67,9 @@ import com.example.ui.components.pressScale
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 
-private val AccentGreen = Color(0xFF379358)
-private val AccentGreenLight = Color(0xFFEAF6ED)
-private val PageBackground = Color(0xFFFAFCF9)
-private val BorderGreenGray = Color(0xFFE3EFE6)
-private val TextPrimary = Color(0xFF1B2E22)
-private val TextSecondary = Color(0xFF64748B)
-private val SystemRed = Color(0xFFFF3B30)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,8 +85,19 @@ fun LoginScreen(
     currentLang: AppLanguage = LocalAppLanguage.current
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val focusManager = LocalFocusManager.current
+    val isDark = isAppInDarkTheme()
+    val ledgerColors = LocalLedgerColors.current
+    val accentGreen = MaterialTheme.colorScheme.primary
+    val accentGreenStrong = ledgerColors.creditStrong
+    val accentGreenLight = ledgerColors.creditContainer
+    val pageBackground = MaterialTheme.colorScheme.background
+    val cardBackground = MaterialTheme.colorScheme.surface
+    val borderGreenGray = restingCardBorderColor(isDark)
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val onAccent = MaterialTheme.colorScheme.onPrimary
 
     // Auth Mode: "SIGN_IN" vs "SIGN_UP"
     var authMode by remember { mutableStateOf("SIGN_IN") }
@@ -154,7 +158,7 @@ fun LoginScreen(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            AccentGreen.copy(alpha = auraAlpha * 0.5f),
+                            accentGreen.copy(alpha = auraAlpha * 0.5f),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.5f, size.height * 0.18f),
@@ -164,7 +168,7 @@ fun LoginScreen(
                     radius = size.minDimension * 0.65f * auraScale
                 )
             },
-        color = PageBackground
+        color = pageBackground
     ) {
         Column(
             modifier = Modifier
@@ -209,7 +213,7 @@ fun LoginScreen(
                                     scaleY = auraScale
                                 }
                                 .clip(CircleShape)
-                                .background(AccentGreen.copy(alpha = 0.10f))
+                                .background(accentGreen.copy(alpha = 0.10f))
                         )
                         Icon(
                             painter = painterResource(id = R.drawable.ic_app_logo),
@@ -222,8 +226,8 @@ fun LoginScreen(
                     Text(
                         text = "LedgerMate",
                         fontSize = 28.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary,
                         letterSpacing = (-0.5).sp
                     )
 
@@ -231,7 +235,7 @@ fun LoginScreen(
                         text = AppStrings.signInToLedger(currentLang),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Normal,
-                        color = TextSecondary,
+                        color = textSecondary,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -248,10 +252,10 @@ fun LoginScreen(
                 )
             ) {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, BorderGreenGray),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    shape = AppShapes.XLarge,
+                    colors = CardDefaults.cardColors(containerColor = cardBackground),
+                    border = BorderStroke(0.5.dp, borderGreenGray),
+                    elevation = CardDefaults.cardElevation(defaultElevation = CardElevations.Resting),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -264,17 +268,17 @@ fun LoginScreen(
                         // 1-Tap Google Sign-In Button
                         Button(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                AppHaptics.light(view)
                                 onSignInWithGoogle(context)
                             },
                             enabled = !isSigningIn && !isCheckingAuth,
                             interactionSource = googleBtnInteraction,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentGreen,
-                                contentColor = Color.White,
-                                disabledContainerColor = AccentGreen.copy(alpha = 0.55f),
-                                disabledContentColor = Color.White
+                                containerColor = accentGreen,
+                                contentColor = onAccent,
+                                disabledContainerColor = accentGreen.copy(alpha = 0.55f),
+                                disabledContentColor = onAccent
                             ),
                             elevation = ButtonDefaults.buttonElevation(
                                 defaultElevation = 2.dp,
@@ -293,13 +297,13 @@ fun LoginScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White
+                                    color = onAccent
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = "Connecting...",
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             } else {
                                 Surface(
@@ -315,7 +319,7 @@ fun LoginScreen(
                                 Text(
                                     text = "Continue with Google",
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 0.2.sp
                                 )
                             }
@@ -327,21 +331,19 @@ fun LoginScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            HorizontalDivider(
+                            HairlineDivider(
                                 modifier = Modifier.weight(1f),
-                                color = BorderGreenGray,
-                                thickness = 1.dp
+                                color = borderGreenGray
                             )
                             Text(
                                 text = "or with email",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = TextSecondary
+                                color = textSecondary
                             )
-                            HorizontalDivider(
+                            HairlineDivider(
                                 modifier = Modifier.weight(1f),
-                                color = BorderGreenGray,
-                                thickness = 1.dp
+                                color = borderGreenGray
                             )
                         }
 
@@ -350,21 +352,22 @@ fun LoginScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFF1F5F2))
+                                .clip(AppShapes.Medium)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(3.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             val isSignInMode = authMode == "SIGN_IN"
+                            val activeSegmentBg = if (isDark) ledgerColors.surfaceLevel3 else cardBackground
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSignInMode) Color.White else Color.Transparent)
+                                    .clip(AppShapes.Small)
+                                    .background(if (isSignInMode) activeSegmentBg else Color.Transparent)
                                     .pressScale(targetScale = 0.96f)
                                     .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        AppHaptics.selection(view)
                                         authMode = "SIGN_IN"
                                     }
                                     .testTag("tab_switch_sign_in"),
@@ -373,8 +376,8 @@ fun LoginScreen(
                                 Text(
                                     text = "Sign In",
                                     fontSize = 13.sp,
-                                    fontWeight = if (isSignInMode) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSignInMode) AccentGreen else TextSecondary
+                                    fontWeight = if (isSignInMode) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSignInMode) accentGreenStrong else textSecondary
                                 )
                             }
 
@@ -382,11 +385,11 @@ fun LoginScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (!isSignInMode) Color.White else Color.Transparent)
+                                    .clip(AppShapes.Small)
+                                    .background(if (!isSignInMode) activeSegmentBg else Color.Transparent)
                                     .pressScale(targetScale = 0.96f)
                                     .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        AppHaptics.selection(view)
                                         authMode = "SIGN_UP"
                                     }
                                     .testTag("tab_switch_sign_up"),
@@ -395,8 +398,8 @@ fun LoginScreen(
                                 Text(
                                     text = "Create Account",
                                     fontSize = 13.sp,
-                                    fontWeight = if (!isSignInMode) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (!isSignInMode) AccentGreen else TextSecondary
+                                    fontWeight = if (!isSignInMode) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (!isSignInMode) accentGreenStrong else textSecondary
                                 )
                             }
                         }
@@ -413,7 +416,7 @@ fun LoginScreen(
                                 label = { Text("Your Name (optional)") },
                                 placeholder = { Text("e.g. John Doe") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = TextSecondary)
+                                    Icon(Icons.Outlined.Person, contentDescription = null, tint = textSecondary)
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -423,7 +426,7 @@ fun LoginScreen(
                                 keyboardActions = KeyboardActions(
                                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = AppShapes.Medium,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("login_name_input")
@@ -437,7 +440,7 @@ fun LoginScreen(
                             label = { Text("Email Address") },
                             placeholder = { Text("name@example.com") },
                             leadingIcon = {
-                                Icon(Icons.Default.Email, contentDescription = null, tint = TextSecondary)
+                                Icon(Icons.Outlined.Email, contentDescription = null, tint = textSecondary)
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
@@ -447,7 +450,7 @@ fun LoginScreen(
                             keyboardActions = KeyboardActions(
                                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("login_email_input")
@@ -460,14 +463,14 @@ fun LoginScreen(
                             label = { Text("Password") },
                             placeholder = { Text("Minimum 6 characters") },
                             leadingIcon = {
-                                Icon(Icons.Default.Lock, contentDescription = null, tint = TextSecondary)
+                                Icon(Icons.Outlined.Lock, contentDescription = null, tint = textSecondary)
                             },
                             trailingIcon = {
                                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                     Icon(
-                                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                         contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                        tint = TextSecondary
+                                        tint = textSecondary
                                     )
                                 }
                             },
@@ -487,7 +490,7 @@ fun LoginScreen(
                                     }
                                 }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = AppShapes.Medium,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("login_password_input")
@@ -503,7 +506,7 @@ fun LoginScreen(
                                     text = "Forgot Password?",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = AccentGreen,
+                                    color = accentGreenStrong,
                                     modifier = Modifier
                                         .clickable { showForgotPasswordDialog = true }
                                         .padding(vertical = 2.dp)
@@ -521,9 +524,9 @@ fun LoginScreen(
 
                         if (isTrueError && userMessage != null) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFFFFF2F2),
-                                border = BorderStroke(1.dp, Color(0xFFFFCDD2)),
+                                shape = AppShapes.Medium,
+                                color = ledgerColors.debitContainer,
+                                border = BorderStroke(0.5.dp, ledgerColors.debit.copy(alpha = 0.30f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -532,32 +535,32 @@ fun LoginScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ErrorOutline,
+                                        imageVector = Icons.Outlined.ErrorOutline,
                                         contentDescription = null,
-                                        tint = SystemRed,
+                                        tint = ledgerColors.debitStrong,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = userMessage,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFC62828),
+                                        color = ledgerColors.debitStrong,
                                         lineHeight = 17.sp
                                     )
                                 }
                             }
                         } else if (!userMessage.isNullOrBlank() && userMessage.startsWith("Password reset link sent", ignoreCase = true)) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = AccentGreenLight,
-                                border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.3f)),
+                                shape = AppShapes.Medium,
+                                color = accentGreenLight,
+                                border = BorderStroke(0.5.dp, accentGreen.copy(alpha = 0.30f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = userMessage,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = AccentGreen,
+                                    color = accentGreenStrong,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -568,7 +571,7 @@ fun LoginScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(AppShapes.Small)
                                     .clickable { isAgeConfirmed = !isAgeConfirmed }
                                     .padding(vertical = 2.dp)
                                     .testTag("login_age_confirm_row")
@@ -577,15 +580,15 @@ fun LoginScreen(
                                     checked = isAgeConfirmed,
                                     onCheckedChange = { isAgeConfirmed = it },
                                     colors = CheckboxDefaults.colors(
-                                        checkedColor = AccentGreen,
-                                        uncheckedColor = TextSecondary
+                                        checkedColor = accentGreen,
+                                        uncheckedColor = textSecondary
                                     )
                                 )
                                 Text(
                                     text = "I confirm I am 18+ years old and agree to the Privacy Policy & Terms",
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
-                                    color = TextSecondary
+                                    color = textSecondary
                                 )
                             }
                         }
@@ -594,7 +597,7 @@ fun LoginScreen(
                         Button(
                             onClick = {
                                 focusManager.clearFocus()
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                AppHaptics.light(view)
                                 if (authMode == "SIGN_IN") {
                                     onSignInWithEmail(emailInput, passwordInput)
                                 } else {
@@ -606,10 +609,10 @@ fun LoginScreen(
                                 emailInput.isNotBlank() &&
                                 passwordInput.isNotBlank() &&
                                 (authMode == "SIGN_IN" || isAgeConfirmed),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AppShapes.Large,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = TextPrimary,
-                                contentColor = Color.White
+                                containerColor = textPrimary,
+                                contentColor = cardBackground
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -621,19 +624,19 @@ fun LoginScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White
+                                    color = cardBackground
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (authMode == "SIGN_IN") "Signing in..." else "Creating account...",
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             } else {
                                 Text(
                                     text = if (authMode == "SIGN_IN") "Sign In with Email" else "Create Account",
                                     fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -662,14 +665,14 @@ fun LoginScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            AppHaptics.light(view)
                             onContinueOffline()
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, BorderGreenGray),
+                        shape = AppShapes.Large,
+                        border = BorderStroke(0.5.dp, borderGreenGray),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White,
-                            contentColor = TextPrimary
+                            containerColor = cardBackground,
+                            contentColor = textPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -678,17 +681,17 @@ fun LoginScreen(
                             .testTag("login_continue_offline_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CloudOff,
+                            imageVector = Icons.Outlined.CloudOff,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = AccentGreen
+                            tint = accentGreenStrong
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = AppStrings.continueOffline(currentLang),
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            color = textPrimary
                         )
                     }
 
@@ -696,7 +699,7 @@ fun LoginScreen(
                         text = "Data stays on this device — you can sign in anytime in Settings",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Normal,
-                        color = TextSecondary,
+                        color = textSecondary,
                         textAlign = TextAlign.Center
                     )
 
@@ -704,7 +707,7 @@ fun LoginScreen(
                         text = "Privacy Policy & Terms of Use",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = AccentGreen,
+                        color = accentGreenStrong,
                         modifier = Modifier
                             .clickable { showPrivacyTermsDialog = true }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -720,10 +723,17 @@ fun LoginScreen(
         var resetEmail by remember { mutableStateOf(emailInput) }
         Dialog(onDismissRequest = { showForgotPasswordDialog = false }) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color.White,
-                tonalElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth()
+                shape = AppShapes.XLarge,
+                color = elevatedSurfaceColor(isDark),
+                border = restingCardBorder(isDark),
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .softCardShadow(
+                        isDark = isDark,
+                        shape = AppShapes.XLarge,
+                        elevation = CardElevations.Modal
+                    )
             ) {
                 Column(
                     modifier = Modifier.padding(22.dp),
@@ -733,13 +743,13 @@ fun LoginScreen(
                     Text(
                         text = "Reset Password",
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary
                     )
                     Text(
                         text = "Enter your registered email address and we'll send you a password reset link.",
                         fontSize = 13.sp,
-                        color = TextSecondary,
+                        color = textSecondary,
                         lineHeight = 18.sp
                     )
                     OutlinedTextField(
@@ -748,7 +758,7 @@ fun LoginScreen(
                         label = { Text("Email Address") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(
@@ -769,7 +779,10 @@ fun LoginScreen(
                                 }
                             },
                             enabled = resetEmail.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentGreen,
+                                contentColor = onAccent
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Send Link")
@@ -783,7 +796,7 @@ fun LoginScreen(
     if (showPrivacyTermsDialog) {
         com.example.ui.components.PrivacyPolicyAndTermsDialog(
             onDismiss = { showPrivacyTermsDialog = false },
-            isDark = false
+            isDark = isDark
         )
     }
 }

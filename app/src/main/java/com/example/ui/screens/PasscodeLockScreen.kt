@@ -9,23 +9,25 @@ import android.os.CancellationSignal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.ui.theme.AppShapes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backspace
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.PrimaryContainerLight
-import com.example.ui.theme.PrimaryPurpleDark
+import com.example.ui.AppHaptics
+import com.example.ui.theme.LocalLedgerColors
+import com.example.ui.theme.tabularNumbers
 
 @Composable
 fun PasscodeLockScreen(
@@ -38,6 +40,7 @@ fun PasscodeLockScreen(
     subtitle: String = ""
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     var pin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lockoutSecondsLeft by remember { mutableLongStateOf(getRemainingLockoutSeconds()) }
@@ -92,16 +95,17 @@ fun PasscodeLockScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
+            val ledgerColors = LocalLedgerColors.current
             Surface(
                 shape = CircleShape,
-                color = PrimaryContainerLight,
+                color = ledgerColors.creditContainer,
                 modifier = Modifier.size(72.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.Lock,
+                        imageVector = Icons.Outlined.Lock,
                         contentDescription = "Security Lock",
-                        tint = PrimaryPurpleDark,
+                        tint = ledgerColors.creditStrong,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -112,7 +116,7 @@ fun PasscodeLockScreen(
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
@@ -156,7 +160,7 @@ fun PasscodeLockScreen(
                 Text(
                     text = displayError,
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
@@ -203,6 +207,7 @@ fun PasscodeLockScreen(
                                                     if (pin.length == 4) {
                                                         val success = onVerifyPin(pin)
                                                         if (!success) {
+                                                            AppHaptics.error(view)
                                                             lockoutSecondsLeft = getRemainingLockoutSeconds()
                                                             errorMessage = if (lockoutSecondsLeft > 0L) {
                                                                 "Too many failed attempts. Try again in ${lockoutSecondsLeft}s."
@@ -216,7 +221,7 @@ fun PasscodeLockScreen(
                                             }
                                         }
                                     },
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = AppShapes.Large,
                                     color = if (key == "BIO") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier.size(72.dp)
                                 ) {
@@ -224,14 +229,14 @@ fun PasscodeLockScreen(
                                         when (key) {
                                             "DEL" -> {
                                                 Icon(
-                                                    imageVector = Icons.Default.Backspace,
+                                                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
                                                     contentDescription = "Delete",
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                             "BIO" -> {
                                                 Icon(
-                                                    imageVector = Icons.Default.Fingerprint,
+                                                    imageVector = Icons.Outlined.Fingerprint,
                                                     contentDescription = "Unlock with Biometrics",
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(30.dp)
@@ -240,8 +245,8 @@ fun PasscodeLockScreen(
                                             else -> {
                                                 Text(
                                                     text = key,
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.titleLarge.tabularNumbers(),
+                                                    fontWeight = FontWeight.SemiBold,
                                                     fontSize = 24.sp,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
@@ -259,10 +264,10 @@ fun PasscodeLockScreen(
                 Spacer(modifier = Modifier.height(18.dp))
                 OutlinedButton(
                     onClick = { triggerBiometricUnlock() },
-                    shape = RoundedCornerShape(14.dp)
+                    shape = AppShapes.Large
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Fingerprint,
+                        imageVector = Icons.Outlined.Fingerprint,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

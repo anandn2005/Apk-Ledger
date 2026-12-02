@@ -31,15 +31,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RadioButtonChecked
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -76,7 +77,7 @@ import com.example.ui.AppHaptics
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppLanguage
-import com.example.ui.theme.LocalIsDarkMode
+import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
@@ -96,20 +97,20 @@ fun NoteEditorScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val isDark = LocalIsDarkMode.current
+    val ledgerColors = LocalLedgerColors.current
     val lang = LocalAppLanguage.current
     val context = LocalContext.current
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val bgColor = if (isDark) Color(0xFF000000) else Color(0xFFFDFDFB)
-    val cardColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    val accentGreen = if (isDark) Color(0xFF34C759) else Color(0xFF16A34A)
-    val softGreenBg = if (isDark) Color(0xFF112618) else Color(0xFFECFDF3)
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF111827)
-    val textSecondary = if (isDark) Color(0xFF8E8E93) else Color(0xFF6B7280)
-    val dividerColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB)
-    val dangerRed = if (isDark) Color(0xFFFF453A) else Color(0xFFDC2626)
+    val bgColor = MaterialTheme.colorScheme.background
+    val cardColor = elevatedSurfaceColor(isDark)
+    val accentGreen = MaterialTheme.colorScheme.primary
+    val accentGreenStrong = ledgerColors.creditStrong
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val dangerRed = ledgerColors.debitStrong
 
     var noteText by remember(initialNote.id) { mutableStateOf(initialNote.text) }
     var noteLabel by remember(initialNote.id) { mutableStateOf(initialNote.label.ifBlank { NoteEntity.LABEL_GENERAL }) }
@@ -226,7 +227,7 @@ fun NoteEditorScreen(
                     addStyle(
                         SpanStyle(
                             fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = textPrimary
                         ),
                         start = 0,
@@ -291,14 +292,13 @@ fun NoteEditorScreen(
                     ) {
                         TextButton(
                             onClick = {
-                                AppHaptics.performTap(view)
                                 handleExit()
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.testTag("note_editor_back_button")
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = AppStrings.notes(lang),
                                 tint = accentGreen,
                                 modifier = Modifier.size(20.dp)
@@ -319,14 +319,14 @@ fun NoteEditorScreen(
                             // Mark as Done / Restore button
                             IconButton(
                                 onClick = {
-                                    AppHaptics.performConfirm(view)
                                     hasUserEdited = true
                                     isDone = !isDone
+                                    AppHaptics.toggle(view, isDone)
                                 },
                                 modifier = Modifier.testTag("note_editor_done_status_button")
                             ) {
                                 Icon(
-                                    imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Default.CheckCircleOutline,
+                                    imageVector = if (isDone) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                                     contentDescription = if (isDone) AppStrings.restore(lang) else AppStrings.markAsDone(lang),
                                     tint = if (isDone) accentGreen else textSecondary
                                 )
@@ -335,7 +335,7 @@ fun NoteEditorScreen(
                             // Copy plain text button
                             IconButton(
                                 onClick = {
-                                    AppHaptics.performTap(view)
+                                    AppHaptics.light(view)
                                     val shareText = currentNoteSnapshot.toShareablePlainText()
                                     if (shareText.isNotBlank()) {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -346,7 +346,7 @@ fun NoteEditorScreen(
                                 modifier = Modifier.testTag("note_editor_copy_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.ContentCopy,
+                                    imageVector = Icons.Outlined.ContentCopy,
                                     contentDescription = AppStrings.copyText(lang),
                                     tint = textSecondary,
                                     modifier = Modifier.size(20.dp)
@@ -356,7 +356,6 @@ fun NoteEditorScreen(
                             // Done button to hide keyboard
                             TextButton(
                                 onClick = {
-                                    AppHaptics.performTap(view)
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
                                 },
@@ -365,7 +364,7 @@ fun NoteEditorScreen(
                                 Text(
                                     text = AppStrings.done(lang),
                                     color = accentGreen,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 16.sp
                                 )
                             }
@@ -375,8 +374,8 @@ fun NoteEditorScreen(
                     // Small "Edited <date>" line at the top
                     Text(
                         text = AppStrings.editedPrefix(editedDateFormatted, lang),
+                        style = AmountTextStyle.copy(fontSize = 12.sp),
                         color = textSecondary,
-                        fontSize = 12.sp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 2.dp)
@@ -391,139 +390,67 @@ fun NoteEditorScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Label pill
-                        Surface(
-                            color = softGreenBg,
-                            shape = RoundedCornerShape(50),
+                        TintedBadge(
+                            text = AppStrings.translateNoteLabel(noteLabel, lang),
+                            tone = BadgeTone.Primary,
+                            icon = Icons.Outlined.Label,
                             modifier = labelSharedModifier.clickable {
-                                AppHaptics.performTap(view)
                                 showLabelDialog = true
                             }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Label,
-                                    contentDescription = null,
-                                    tint = accentGreen,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = AppStrings.translateNoteLabel(noteLabel, lang),
-                                    color = accentGreen,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
+                        )
 
                         if (linkedCustomerName.isNotBlank()) {
-                            Surface(
-                                color = if (isDark) Color(0xFF1E293B) else Color(0xFFEFF6FF),
-                                shape = RoundedCornerShape(50),
+                            TintedBadge(
+                                text = linkedCustomerName,
+                                tone = BadgeTone.Primary,
+                                icon = Icons.Outlined.Person,
                                 modifier = Modifier.clickable {
-                                    AppHaptics.performTap(view)
                                     showCustomerDialog = true
                                 }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Person,
-                                        contentDescription = null,
-                                        tint = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = linkedCustomerName,
-                                        color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                            )
                         }
 
                         if (reminderTime > 0L) {
                             val isOverdue = !isDone && reminderTime < System.currentTimeMillis()
-                            val reminderBg = if (isOverdue) {
-                                if (isDark) Color(0xFF3A1215) else Color(0xFFFEF2F2)
-                            } else {
-                                if (isDark) Color(0xFF2C2512) else Color(0xFFFFFBEB)
-                            }
-                            val reminderFg = if (isOverdue) dangerRed else if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
                             val remFormat = remember(reminderTime) {
                                 SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(reminderTime))
                             }
-                            Surface(
-                                color = reminderBg,
-                                shape = RoundedCornerShape(50),
+                            TintedBadge(
+                                text = remFormat,
+                                tone = if (isOverdue) BadgeTone.Debit else BadgeTone.Warning,
+                                icon = Icons.Outlined.Alarm,
+                                tabularDigits = true,
                                 modifier = Modifier.clickable {
-                                    AppHaptics.performTap(view)
                                     showReminderDialog = true
                                 }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Alarm,
-                                        contentDescription = null,
-                                        tint = reminderFg,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = remFormat,
-                                        color = reminderFg,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
+                            )
                         }
 
                         if (isDone) {
-                            Surface(
-                                color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF3F4F6),
-                                shape = RoundedCornerShape(50)
-                            ) {
-                                Text(
-                                    text = AppStrings.done(lang),
-                                    color = textSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+                            TintedBadge(
+                                text = AppStrings.done(lang),
+                                tone = BadgeTone.Neutral
+                            )
                         }
                     }
 
-                    HorizontalDivider(color = dividerColor.copy(alpha = 0.5f), thickness = 0.5.dp)
+                    HairlineDivider()
                 }
             }
         },
         bottomBar = {
             // Toolbar above the keyboard with: checklist, label, customer, reminder, pin and share
             Surface(
-                color = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF8FAFC),
-                tonalElevation = 3.dp,
-                shadowElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = CardElevations.Resting,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
             ) {
                 Column {
-                    HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
+                    HairlineDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -533,14 +460,13 @@ fun NoteEditorScreen(
                     ) {
                         // 1. Checklist toggle
                         NoteToolbarButton(
-                            icon = Icons.Default.Checklist,
+                            icon = Icons.Outlined.Checklist,
                             label = AppStrings.checklist(lang),
                             isActive = isChecklist,
                             accentColor = accentGreen,
                             inactiveColor = textSecondary,
                             testTag = "note_toolbar_checklist",
                             onClick = {
-                                AppHaptics.performTap(view)
                                 hasUserEdited = true
                                 if (!isChecklist) {
                                     val lines = noteText.lines()
@@ -557,6 +483,7 @@ fun NoteEditorScreen(
                                         checklistItems = listOf(NoteChecklistItem(text = "", isChecked = false))
                                     }
                                     isChecklist = true
+                                    AppHaptics.toggleOn(view)
                                 } else {
                                     val nonBlankItems = checklistItems.filter { it.text.isNotBlank() }
                                     if (nonBlankItems.isNotEmpty()) {
@@ -565,48 +492,46 @@ fun NoteEditorScreen(
                                     }
                                     checklistItems = emptyList()
                                     isChecklist = false
+                                    AppHaptics.toggleOff(view)
                                 }
                             }
                         )
 
                         // 2. Label picker
                         NoteToolbarButton(
-                            icon = Icons.Default.Label,
+                            icon = Icons.Outlined.Label,
                             label = AppStrings.label(lang),
                             isActive = noteLabel != NoteEntity.LABEL_GENERAL,
                             accentColor = accentGreen,
                             inactiveColor = textSecondary,
                             testTag = "note_toolbar_label",
                             onClick = {
-                                AppHaptics.performTap(view)
                                 showLabelDialog = true
                             }
                         )
 
                         // 3. Customer link
                         NoteToolbarButton(
-                            icon = Icons.Default.PersonAddAlt1,
+                            icon = Icons.Outlined.PersonAddAlt1,
                             label = AppStrings.customer(lang),
                             isActive = linkedCustomerId.isNotBlank(),
                             accentColor = accentGreen,
                             inactiveColor = textSecondary,
                             testTag = "note_toolbar_customer",
                             onClick = {
-                                AppHaptics.performTap(view)
                                 showCustomerDialog = true
                             }
                         )
 
                         // 4. Reminder
                         NoteToolbarButton(
-                            icon = Icons.Default.Notifications,
+                            icon = Icons.Outlined.Notifications,
                             label = AppStrings.reminder(lang),
                             isActive = reminderTime > 0L,
                             accentColor = if (!isDone && reminderTime in 1L until System.currentTimeMillis()) dangerRed else accentGreen,
                             inactiveColor = textSecondary,
                             testTag = "note_toolbar_reminder",
                             onClick = {
-                                AppHaptics.performTap(view)
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !NoteReminderScheduler.hasNotificationPermission(context)
                                 ) {
@@ -619,29 +544,29 @@ fun NoteEditorScreen(
 
                         // 5. Pin
                         NoteToolbarButton(
-                            icon = Icons.Default.PushPin,
+                            icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                             label = if (isPinned) AppStrings.unpin(lang) else AppStrings.pin(lang),
                             isActive = isPinned,
                             accentColor = accentGreen,
                             inactiveColor = textSecondary,
                             testTag = "note_toolbar_pin",
                             onClick = {
-                                AppHaptics.performTap(view)
                                 hasUserEdited = true
                                 isPinned = !isPinned
+                                AppHaptics.toggle(view, isPinned)
                             }
                         )
 
                         // 6. Share
                         NoteToolbarButton(
-                            icon = Icons.Default.Share,
+                            icon = Icons.Outlined.Share,
                             label = AppStrings.share(lang),
                             isActive = false,
                             accentColor = accentGreen,
                             inactiveColor = textSecondary,
                             testTag = "note_toolbar_share",
                             onClick = {
-                                AppHaptics.performTap(view)
+                                AppHaptics.light(view)
                                 val plainText = currentNoteSnapshot.toShareablePlainText()
                                 if (plainText.isNotBlank()) {
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -679,7 +604,7 @@ fun NoteEditorScreen(
                                 text = AppStrings.noteTitlePlaceholder(lang),
                                 color = textSecondary.copy(alpha = 0.55f),
                                 fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
@@ -720,7 +645,7 @@ fun NoteEditorScreen(
                             text = AppStrings.noteTitlePlaceholder(lang),
                             color = textSecondary.copy(alpha = 0.55f),
                             fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     BasicTextField(
@@ -732,7 +657,7 @@ fun NoteEditorScreen(
                         textStyle = TextStyle(
                             color = textPrimary,
                             fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             lineHeight = 28.sp
                         ),
                         cursorBrush = SolidColor(accentGreen),
@@ -770,18 +695,11 @@ fun NoteEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 10.dp)
                 ) {
-                    Surface(
-                        color = softGreenBg,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = AppStrings.checklistProgressText(completedCount, activeTotal, lang),
-                            color = accentGreen,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
+                    TintedBadge(
+                        text = AppStrings.checklistProgressText(completedCount, activeTotal, lang),
+                        tone = BadgeTone.Primary,
+                        tabularDigits = true
+                    )
                 }
 
                 val uncheckedItems = checklistItems.filter { !it.isChecked }
@@ -798,7 +716,7 @@ fun NoteEditorScreen(
                             textSecondary = textSecondary,
                             lang = lang,
                             onToggleCheck = {
-                                AppHaptics.performTick(view)
+                                AppHaptics.toggleOn(view)
                                 hasUserEdited = true
                                 checklistItems = checklistItems.map {
                                     if (it.id == item.id) it.copy(isChecked = true) else it
@@ -857,9 +775,8 @@ fun NoteEditorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(AppShapes.Medium)
                         .clickable {
-                            AppHaptics.performTap(view)
                             hasUserEdited = true
                             val newItem = NoteChecklistItem(text = "", isChecked = false)
                             checklistItems = checklistItems + newItem
@@ -869,7 +786,7 @@ fun NoteEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = Icons.Outlined.Add,
                         contentDescription = AppStrings.addChecklistItem(lang),
                         tint = accentGreen,
                         modifier = Modifier.size(20.dp)
@@ -890,13 +807,15 @@ fun NoteEditorScreen(
                     exit = fadeOut() + shrinkVertically()
                 ) {
                     Column(modifier = Modifier.padding(top = 16.dp)) {
-                        HorizontalDivider(color = dividerColor.copy(alpha = 0.6f), thickness = 0.5.dp)
+                        HairlineDivider()
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "${AppStrings.completedHeading(lang)} (${checkedItems.size})",
+                            style = AmountTextStyle.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
                             color = textSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(bottom = 6.dp)
                         )
                         checkedItems.forEach { item ->
@@ -909,7 +828,7 @@ fun NoteEditorScreen(
                                     textSecondary = textSecondary,
                                     lang = lang,
                                     onToggleCheck = {
-                                        AppHaptics.performTick(view)
+                                        AppHaptics.toggleOff(view)
                                         hasUserEdited = true
                                         checklistItems = checklistItems.map {
                                             if (it.id == item.id) it.copy(isChecked = false) else it
@@ -1037,7 +956,7 @@ private fun NoteToolbarButton(
     )
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(AppShapes.Medium)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag(testTag),
@@ -1054,7 +973,7 @@ private fun NoteToolbarButton(
             text = label,
             color = tint,
             fontSize = 10.sp,
-            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1
         )
     }
@@ -1093,7 +1012,7 @@ private fun ChecklistRowEditor(
             modifier = Modifier.size(32.dp)
         ) {
             Icon(
-                imageVector = if (item.isChecked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                imageVector = if (item.isChecked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                 contentDescription = AppStrings.checklist(lang),
                 tint = if (item.isChecked) accentGreen else textSecondary,
                 modifier = Modifier.size(22.dp)
@@ -1137,7 +1056,7 @@ private fun ChecklistRowEditor(
             modifier = Modifier.size(28.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.Close,
+                imageVector = Icons.Outlined.Close,
                 contentDescription = AppStrings.delete(lang),
                 tint = textSecondary.copy(alpha = 0.55f),
                 modifier = Modifier.size(16.dp)
@@ -1172,7 +1091,7 @@ private fun NoteLabelPickerDialog(
             Text(
                 text = AppStrings.label(lang),
                 color = textPrimary,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp
             )
         },
@@ -1193,7 +1112,7 @@ private fun NoteLabelPickerDialog(
                         placeholder = { Text(AppStrings.newLabel(lang), fontSize = 14.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = AppShapes.Medium
                     )
                     FilledIconButton(
                         onClick = {
@@ -1206,7 +1125,7 @@ private fun NoteLabelPickerDialog(
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = accentGreen)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = Icons.Outlined.Add,
                             contentDescription = AppStrings.newLabel(lang),
                             tint = Color.White
                         )
@@ -1225,7 +1144,7 @@ private fun NoteLabelPickerDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(AppShapes.Medium)
                                 .background(if (isSelected) accentGreen.copy(alpha = 0.14f) else Color.Transparent)
                                 .clickable { onSelectLabel(label) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1237,7 +1156,7 @@ private fun NoteLabelPickerDialog(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = if (isSelected) Icons.Default.RadioButtonChecked else Icons.Outlined.Label,
+                                    imageVector = if (isSelected) Icons.Filled.RadioButtonChecked else Icons.Outlined.Label,
                                     contentDescription = null,
                                     tint = if (isSelected) accentGreen else textSecondary,
                                     modifier = Modifier.size(18.dp)
@@ -1246,7 +1165,7 @@ private fun NoteLabelPickerDialog(
                                 Text(
                                     text = AppStrings.translateNoteLabel(label, lang),
                                     color = if (isSelected) accentGreen else textPrimary,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     fontSize = 15.sp
                                 )
                             }
@@ -1256,7 +1175,7 @@ private fun NoteLabelPickerDialog(
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
+                                        imageVector = Icons.Outlined.Delete,
                                         contentDescription = AppStrings.delete(lang),
                                         tint = textSecondary,
                                         modifier = Modifier.size(18.dp)
@@ -1307,7 +1226,7 @@ private fun NoteCustomerPickerDialog(
             Text(
                 text = AppStrings.linkCustomer(lang),
                 color = textPrimary,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp
             )
         },
@@ -1321,21 +1240,22 @@ private fun NoteCustomerPickerDialog(
                     onValueChange = { search = it },
                     placeholder = { Text(AppStrings.search(lang), fontSize = 14.sp) },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 if (selectedCustomerId.isNotBlank()) {
+                    val dialogDebitColor = LocalLedgerColors.current.debitStrong
                     TextButton(
                         onClick = onUnlink,
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.LinkOff, contentDescription = null, tint = dialogDebitColor, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(AppStrings.unlinkCustomer(lang), color = Color(0xFFDC2626))
+                        Text(AppStrings.unlinkCustomer(lang), color = dialogDebitColor)
                     }
                 }
 
@@ -1348,7 +1268,7 @@ private fun NoteCustomerPickerDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(AppShapes.Medium)
                                 .background(if (isSelected) accentGreen.copy(alpha = 0.14f) else Color.Transparent)
                                 .clickable { onSelectCustomer(item.customer.id, item.customer.name) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1363,7 +1283,7 @@ private fun NoteCustomerPickerDialog(
                                     Text(
                                         text = item.customer.name.take(1).uppercase(),
                                         color = accentGreen,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp
                                     )
                                 }
@@ -1379,14 +1299,14 @@ private fun NoteCustomerPickerDialog(
                                 if (item.customer.phone.isNotBlank()) {
                                     Text(
                                         text = item.customer.phone,
-                                        color = textSecondary,
-                                        fontSize = 12.sp
+                                        style = AmountTextStyle.copy(fontSize = 12.sp),
+                                        color = textSecondary
                                     )
                                 }
                             }
                             if (isSelected) {
                                 Icon(
-                                    imageVector = Icons.Default.Check,
+                                    imageVector = Icons.Outlined.Check,
                                     contentDescription = null,
                                     tint = accentGreen,
                                     modifier = Modifier.size(18.dp)
@@ -1450,7 +1370,7 @@ private fun NoteReminderPickerDialog(
             Text(
                 text = AppStrings.setReminder(lang),
                 color = textPrimary,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp
             )
         },
@@ -1464,6 +1384,7 @@ private fun NoteReminderPickerDialog(
                     value = dateInput,
                     onValueChange = { dateInput = it },
                     label = { Text(AppStrings.dateLabel(lang)) },
+                    textStyle = LocalTextStyle.current.tabularNumbers(),
                     singleLine = true,
                     trailingIcon = {
                         IconButton(
@@ -1480,10 +1401,10 @@ private fun NoteReminderPickerDialog(
                                 ).show()
                             }
                         ) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = accentGreen)
+                            Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = accentGreen)
                         }
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1501,8 +1422,8 @@ private fun NoteReminderPickerDialog(
                             false
                         ).show()
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, textSecondary.copy(alpha = 0.3f)),
+                    shape = AppShapes.Medium,
+                    border = BorderStroke(0.5.dp, textSecondary.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1514,7 +1435,7 @@ private fun NoteReminderPickerDialog(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.AccessTime,
+                                imageVector = Icons.Outlined.AccessTime,
                                 contentDescription = null,
                                 tint = accentGreen,
                                 modifier = Modifier.size(20.dp)
@@ -1528,21 +1449,24 @@ private fun NoteReminderPickerDialog(
                         }
                         Text(
                             text = formattedTime,
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
+                            style = AmountTextStyle.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            color = textPrimary
                         )
                     }
                 }
 
                 if (initialReminderTime > 0L) {
+                    val dialogDebitColor = LocalLedgerColors.current.debitStrong
                     TextButton(
                         onClick = onClearReminder,
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Icon(Icons.Default.NotificationsOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.NotificationsOff, contentDescription = null, tint = dialogDebitColor, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(AppStrings.clearReminder(lang), color = Color(0xFFDC2626))
+                        Text(AppStrings.clearReminder(lang), color = dialogDebitColor)
                     }
                 }
             }
@@ -1566,9 +1490,12 @@ private fun NoteReminderPickerDialog(
                     targetCal.set(Calendar.MILLISECOND, 0)
                     onSaveReminder(targetCal.timeInMillis)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = accentGreen)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentGreen,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
             ) {
-                Text(AppStrings.save(lang), color = Color.White, fontWeight = FontWeight.Bold)
+                Text(AppStrings.save(lang), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

@@ -5,7 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.ui.theme.AppShapes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.Icon
@@ -32,8 +32,7 @@ fun SplashScreen(
         onSplashFinished()
     }
 
-    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val splashBgColor = if (isDark) Color(0xFF111827) else Color(0xFFFAFCF9)
+    val splashBgColor = androidx.compose.material3.MaterialTheme.colorScheme.background
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -60,7 +59,7 @@ fun SplashScreen(
                 Text(
                     text = "LedgerMate",
                     fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
                 )
 
@@ -72,14 +71,14 @@ fun SplashScreen(
                     modifier = Modifier
                         .width(120.dp)
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(AppShapes.Pill)
                         .background(androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(progress.value)
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(AppShapes.Pill)
                             .background(androidx.compose.material3.MaterialTheme.colorScheme.primary)
                     )
                 }

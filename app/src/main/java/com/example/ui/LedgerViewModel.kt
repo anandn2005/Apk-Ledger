@@ -545,6 +545,11 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         else repository.getTransactionsForCustomer(id).distinctUntilChanged()
     }
 
+    val selectedCustomerArchivedTransactions: Flow<List<TransactionEntity>> = _selectedCustomerId.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList())
+        else repository.getArchivedTransactionsForCustomer(id).distinctUntilChanged()
+    }
+
     // --- MVI EVENT DISPATCHER ---
     fun onEvent(event: LedgerEvent) {
         when (event) {
@@ -1103,6 +1108,36 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun clearAndStartFreshCustomerLedger(customerId: String) {
+        viewModelScope.launch {
+            val lang = uiState.value.selectedLanguage
+            when (val result = repository.archiveCustomerLedger(customerId)) {
+                is com.example.data.ArchiveLedgerResult.Success -> {
+                    val archivedIds = result.archivedTransactions.map { it.id }
+                    lastDeletedRateItems = null
+                    lastDeletedSnapshot = DeletedRecordSnapshot.ArchivedCustomerLedger(
+                        customerId = customerId,
+                        archivedIds = archivedIds
+                    )
+                    _userMessage.value = com.example.ui.i18n.AppStrings.ledgerClearedArchivedMessage(
+                        count = archivedIds.size,
+                        lang = lang
+                    )
+                }
+                is com.example.data.ArchiveLedgerResult.NonZeroBalance -> {
+                    lastDeletedRateItems = null
+                    lastDeletedSnapshot = null
+                    _userMessage.value = com.example.ui.i18n.AppStrings.clearLedgerBalanceNotZeroMessage(lang)
+                }
+                is com.example.data.ArchiveLedgerResult.NoActiveTransactions -> {
+                    lastDeletedRateItems = null
+                    lastDeletedSnapshot = null
+                    _userMessage.value = com.example.ui.i18n.AppStrings.noActiveEntriesToClear(lang)
+                }
+            }
+        }
+    }
+
     fun deleteSelectedCustomers(ids: Set<String>) {
         viewModelScope.launch {
             val snapshots = ids.mapNotNull { id ->
@@ -1380,7 +1415,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun getExportJson(): String {
         val custs = repository.allCustomers.first()
-        val txns = repository.allTransactions.first()
+        val txns = repository.getAllTransactionsIncludingArchived()
         val invs = repository.allInvoices.first()
         val rates = repository.allRateItems.first()
         return repository.exportDataToJson(custs, txns, invs, rates)
@@ -1388,7 +1423,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun getCompleteDatabaseCsv(): String {
         val custs = repository.allCustomers.first()
-        val txns = repository.allTransactions.first()
+        val txns = repository.getAllTransactionsIncludingArchived()
         val invs = repository.allInvoices.first()
         val rates = repository.allRateItems.first()
         return ExportUtils.generateCompleteDatabaseCsv(custs, txns, invs, rates)
@@ -1532,6 +1567,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             val originalItems: List<TransactionEntity>,
             val createdItems: List<TransactionEntity>
         ) : DeletedRecordSnapshot
+        data class ArchivedCustomerLedger(
+            val customerId: String,
+            val archivedIds: List<String>
+        ) : DeletedRecordSnapshot
     }
 
     private var lastDeletedRateItems: List<RateItemEntity>? = null
@@ -1571,6 +1610,13 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                         createdTransactions = snapshot.createdItems
                     )
                     _userMessage.value = "Restored ${snapshot.originalItems.size} merged entries"
+                }
+                is DeletedRecordSnapshot.ArchivedCustomerLedger -> {
+                    val restored = repository.undoArchiveCustomerLedger(snapshot.archivedIds)
+                    _userMessage.value = com.example.ui.i18n.AppStrings.archivedRestoredMessage(
+                        count = restored.size,
+                        lang = uiState.value.selectedLanguage
+                    )
                 }
             }
         }

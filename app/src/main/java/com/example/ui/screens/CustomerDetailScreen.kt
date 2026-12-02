@@ -15,25 +15,23 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -60,8 +58,21 @@ import com.example.ui.theme.*
 import com.example.ui.utils.ReceiptData
 import com.example.ui.utils.ReceiptGenerator
 import com.example.ui.utils.StatementImageGenerator
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import com.example.ui.components.AnimatedRollingText
+import com.example.ui.components.AppMotion
+import com.example.ui.components.ConfirmActionSheet
+import com.example.ui.components.EmptyStateType
+import com.example.ui.components.IOSSegmentedControl
+import com.example.ui.components.IOSSwitch
+import com.example.ui.components.LocalReducedMotion
+import com.example.ui.components.SwipeActionItem
+import com.example.ui.components.SwipeActionRow
+import com.example.ui.components.TransactionListSkeleton
+import com.example.ui.components.cardPressScale
+import com.example.ui.components.rememberDelayedSkeletonVisible
+import com.example.ui.components.rememberSwipeActionController
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.TransactionMergeHelper
@@ -73,12 +84,14 @@ import kotlin.math.roundToInt
 fun CustomerDetailScreen(
     customerWithBalance: CustomerWithBalance,
     transactions: List<TransactionEntity>,
+    archivedTransactions: List<TransactionEntity> = emptyList(),
     currencySymbol: String,
     businessName: String = "",
     businessPhone: String = "",
     businessAddress: String = "",
     upiId: String = "",
     invoices: List<InvoiceEntity> = emptyList(),
+    isLoading: Boolean = false,
     onBackClick: () -> Unit,
     onAddTransactionClick: (String) -> Unit,
     onUpdateTransaction: (TransactionEntity) -> Unit,
@@ -92,17 +105,20 @@ fun CustomerDetailScreen(
         customDescription: String
     ) -> Unit = { _, _, _ -> },
     onUnmergeTransaction: (TransactionEntity) -> Unit = {},
+    onClearAndStartFresh: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val customer = customerWithBalance.customer
     val netBalance = customerWithBalance.netBalance
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val currentLang = com.example.ui.i18n.LocalAppLanguage.current
 
     var showDeleteCustomerConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteTxnsConfirmDialog by remember { mutableStateOf(false) }
     var deletingMergedTxn by remember { mutableStateOf<TransactionEntity?>(null) }
+    var deletingSingleTxn by remember { mutableStateOf<TransactionEntity?>(null) }
     var showEditCustomerDialog by remember { mutableStateOf(false) }
     var editingTxn by remember { mutableStateOf<TransactionEntity?>(null) }
     var selectedTxnIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -110,6 +126,8 @@ fun CustomerDetailScreen(
     var previewReceiptData by remember { mutableStateOf<ReceiptData?>(null) }
     var mergeCandidates by remember { mutableStateOf<List<TransactionEntity>?>(null) }
     var mergeDefaultOldOnly by remember { mutableStateOf(false) }
+    var showCompactLedgerSheet by remember { mutableStateOf(false) }
+    var showPdfOptionsDialog by remember { mutableStateOf(false) }
 
     val isSelectionMode = selectedTxnIds.isNotEmpty()
     val thirtyDaysAgoMs = remember(transactions.size) {
@@ -120,6 +138,7 @@ fun CustomerDetailScreen(
     }
 
     val listState = rememberLazyListState()
+    val swipeController = rememberSwipeActionController(listState)
     val invoicesMap = remember(invoices) {
         val map = mutableMapOf<String, InvoiceEntity>()
         invoices.forEach { 
@@ -156,18 +175,18 @@ fun CustomerDetailScreen(
             if (isSelectionMode) {
                 TopAppBar(
                     title = {
-                        Text("${selectedTxnIds.size} Selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("${selectedTxnIds.size} Selected", style = MaterialTheme.typography.titleMedium.tabularNumbers(), fontWeight = FontWeight.SemiBold)
                     },
                     navigationIcon = {
                         IconButton(onClick = { selectedTxnIds = emptySet() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear selection")
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear selection")
                         }
                     },
                     actions = {
                         if (selectedTxnIds.size >= 2) {
                             IconButton(
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    AppHaptics.light(view)
                                     val selectedList = transactions.filter { selectedTxnIds.contains(it.id) }
                                     if (selectedList.size >= 2) {
                                         mergeDefaultOldOnly = false
@@ -177,7 +196,7 @@ fun CustomerDetailScreen(
                                 modifier = Modifier.testTag("merge_selected_txns_button")
                             ) {
                                 Icon(
-                                    Icons.Default.CallMerge,
+                                    Icons.Outlined.CallMerge,
                                     contentDescription = "Merge Selected Transactions",
                                     tint = CreditGreen
                                 )
@@ -191,14 +210,14 @@ fun CustomerDetailScreen(
                                 transactions.map { it.id }.toSet()
                             }
                         }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "Select All")
+                            Icon(Icons.Outlined.SelectAll, contentDescription = "Select All")
                         }
 
                         IconButton(onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            AppHaptics.warning(view)
                             showDeleteTxnsConfirmDialog = true
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete Selected", tint = DebitRed)
+                            Icon(Icons.Outlined.Delete, contentDescription = "Delete Selected", tint = DebitRed)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -214,19 +233,14 @@ fun CustomerDetailScreen(
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 1. Perfectly round back button container with subtle frosted effect and diffused drop shadow
+                        val isDarkTopBar = isAppInDarkTheme()
+                        // 1. Perfectly round back button container with calm hairline edge
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
-                                .shadow(
-                                    elevation = 8.dp,
-                                    shape = CircleShape,
-                                    ambientColor = Color(0x0A000000),
-                                    spotColor = Color(0x12000000)
-                                )
                                 .clip(CircleShape)
-                                .background(androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                                .border(0.5.dp, Color(0xFFF1F5F9), CircleShape)
+                                .background(if (isDarkTopBar) DarkSurface else MaterialTheme.colorScheme.surface)
+                                .border(restingCardBorder(isDarkTopBar), CircleShape)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(bounded = true),
@@ -235,7 +249,7 @@ fun CustomerDetailScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = "Back",
                                 tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
@@ -255,7 +269,7 @@ fun CustomerDetailScreen(
                         ) {
                             if (customer.phone.isNotBlank()) {
                                 SoftCircularActionButton(
-                                    icon = Icons.Default.Phone,
+                                    icon = Icons.Outlined.Phone,
                                     contentDescription = "Call Customer",
                                     tint = MaterialTheme.colorScheme.primary,
                                     onClick = {
@@ -267,7 +281,7 @@ fun CustomerDetailScreen(
 
                             // Single Combined Receipt Action Button
                             SoftCircularActionButton(
-                                icon = Icons.Default.ReceiptLong,
+                                icon = Icons.Outlined.ReceiptLong,
                                 contentDescription = "Receipt Viewer",
                                 tint = MaterialTheme.colorScheme.primary,
                                 onClick = {
@@ -285,38 +299,42 @@ fun CustomerDetailScreen(
                                 }
                             )
 
-                            // One-tap Customer Statement PDF (#27)
+                            // One-tap Customer Statement PDF (#27) — asks whether to include archived history when available
                             SoftCircularActionButton(
-                                icon = Icons.Default.PictureAsPdf,
+                                icon = Icons.Outlined.PictureAsPdf,
                                 contentDescription = "Share Statement PDF",
                                 tint = CreditGreen,
                                 onClick = {
-                                    com.example.core.common.CustomerStatementPdfGenerator.generateAndShareStatement(
-                                        context = context,
-                                        customer = customer,
-                                        transactions = transactions,
-                                        businessName = businessName,
-                                        businessPhone = businessPhone,
-                                        businessAddress = businessAddress,
-                                        upiId = upiId,
-                                        currencySymbol = currencySymbol
-                                    )
+                                    if (archivedTransactions.isNotEmpty()) {
+                                        showPdfOptionsDialog = true
+                                    } else {
+                                        com.example.core.common.CustomerStatementPdfGenerator.generateAndShareStatement(
+                                            context = context,
+                                            customer = customer,
+                                            transactions = transactions,
+                                            businessName = businessName,
+                                            businessPhone = businessPhone,
+                                            businessAddress = businessAddress,
+                                            upiId = upiId,
+                                            currencySymbol = currencySymbol
+                                        )
+                                    }
                                 }
                             )
 
                             SoftCircularActionButton(
-                                icon = Icons.Default.Edit,
+                                icon = Icons.Outlined.Edit,
                                 contentDescription = "Edit Customer",
                                 tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                                 onClick = { showEditCustomerDialog = true }
                             )
 
                             SoftCircularActionButton(
-                                icon = Icons.Default.Delete,
+                                icon = Icons.Outlined.Delete,
                                 contentDescription = "Delete Customer",
                                 tint = DebitRed,
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    AppHaptics.warning(view)
                                     showDeleteCustomerConfirmDialog = true
                                 }
                             )
@@ -328,49 +346,49 @@ fun CustomerDetailScreen(
         bottomBar = {
             if (!isSelectionMode) {
                 Surface(
-                    tonalElevation = 8.dp,
-                    shadowElevation = 8.dp,
+                    tonalElevation = 0.dp,
+                    shadowElevation = CardElevations.Resting,
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.navigationBarsPadding()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                AppHaptics.performTap(null)
-                                onAddTransactionClick(TransactionType.GAVE_CREDIT.name)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = DebitRed,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(20.dp),
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HairlineDivider()
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .springPressable {
-                                    onAddTransactionClick(TransactionType.GAVE_CREDIT.name)
-                                }
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Icon(Icons.Default.RemoveCircle, contentDescription = "Sale on credit", tint = Color.White)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sale on credit", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = Color.White, maxLines = 1)
-                        }
+                            Button(
+                                onClick = {
+                                    onAddTransactionClick(TransactionType.GAVE_CREDIT.name)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = DebitRed,
+                                    contentColor = Color.White
+                                ),
+                                shape = AppShapes.Large,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .springPressable {
+                                        onAddTransactionClick(TransactionType.GAVE_CREDIT.name)
+                                    }
+                            ) {
+                                Icon(Icons.Outlined.RemoveCircle, contentDescription = "Sale on credit", tint = Color.White)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sale on credit", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
 
-                        Button(
-                            onClick = {
-                                AppHaptics.performTap(null)
-                                onAddTransactionClick(TransactionType.GOT_PAYMENT.name)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CreditGreen,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(20.dp),
+                            Button(
+                                onClick = {
+                                    onAddTransactionClick(TransactionType.GOT_PAYMENT.name)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CreditGreen,
+                                    contentColor = Color.White
+                                ),
+                                shape = AppShapes.Large,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(52.dp)
@@ -378,10 +396,11 @@ fun CustomerDetailScreen(
                                     onAddTransactionClick(TransactionType.GOT_PAYMENT.name)
                                 }
                         ) {
-                            Icon(Icons.Default.AddCircle, contentDescription = "Payment received", tint = Color.White)
+                            Icon(Icons.Outlined.AddCircle, contentDescription = "Payment received", tint = Color.White)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Payment received", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = Color.White, maxLines = 1)
+                            Text("Payment received", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
                     }
                 }
             }
@@ -392,35 +411,32 @@ fun CustomerDetailScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            val showTxnSkeleton = rememberDelayedSkeletonVisible(
+                isLoading = isLoading && transactions.isEmpty()
+            )
+            val detailReducedMotion = LocalReducedMotion.current
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.Top
             ) {
             // Balance Card
             item(key = "customer_balance_header", contentType = "balance_header") {
+                Spacer(modifier = Modifier.height(6.dp))
                 val isDark = isAppInDarkTheme()
+                val ledgerColors = LocalLedgerColors.current
                 val cardBg = when {
                     netBalance > 0 -> if (isDark) StatusEmeraldDarkBg else StatusEmeraldLight
                     netBalance < 0 -> if (isDark) StatusRedDarkBg else StatusRedLight
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 }
                 val cardBorder = when {
-                    netBalance > 0 -> StatusEmerald.copy(alpha = if (isDark) 0.4f else 0.25f)
-                    netBalance < 0 -> StatusRed.copy(alpha = if (isDark) 0.4f else 0.25f)
-                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                }
-                val badgeBg = when {
-                    netBalance > 0 -> StatusEmerald.copy(alpha = if (isDark) 0.25f else 0.12f)
-                    netBalance < 0 -> StatusRed.copy(alpha = if (isDark) 0.25f else 0.12f)
-                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                }
-                val badgeTextColor = when {
-                    netBalance > 0 -> if (isDark) StatusEmerald else CreditGreenDark
-                    netBalance < 0 -> if (isDark) StatusRed else DebitRedDark
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    netBalance > 0 -> ledgerColors.credit.copy(alpha = if (isDark) 0.30f else 0.25f)
+                    netBalance < 0 -> ledgerColors.debit.copy(alpha = if (isDark) 0.30f else 0.25f)
+                    else -> restingCardBorderColor(isDark)
                 }
 
                 val (avatarBg, avatarFg) = remember(customer.name, isDark) {
@@ -471,10 +487,10 @@ fun CustomerDetailScreen(
                 } else Modifier
 
                 Card(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = AppShapes.Large,
                     colors = CardDefaults.cardColors(containerColor = cardBg),
-                    border = BorderStroke(width = 1.dp, color = cardBorder),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    border = BorderStroke(width = 0.5.dp, color = cardBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = CardElevations.Resting),
                     modifier = cardSharedModifier.fillMaxWidth()
                 ) {
                     Column(
@@ -504,7 +520,7 @@ fun CustomerDetailScreen(
                                         Text(
                                             text = avatarInitial,
                                             fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = avatarFg
                                         )
                                     }
@@ -513,51 +529,42 @@ fun CustomerDetailScreen(
                                 Text(
                                     text = customer.name,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFFF4F4F5) else Color(0xFF1C1C1E),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = nameSharedModifier
                                 )
                             }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = badgeBg,
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = when {
-                                        netBalance > 0 -> StatusEmerald.copy(alpha = 0.3f)
-                                        netBalance < 0 -> StatusRed.copy(alpha = 0.3f)
-                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                                    }
-                                )
-                            ) {
-                                Text(
-                                    text = when {
-                                        netBalance > 0 -> "Receivable"
-                                        netBalance < 0 -> "Payable"
-                                        else -> "Settled"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badgeTextColor,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
+                            TintedBadge(
+                                text = when {
+                                    netBalance > 0 -> "Receivable"
+                                    netBalance < 0 -> "Payable"
+                                    else -> "Settled"
+                                },
+                                tone = when {
+                                    netBalance > 0 -> BadgeTone.Credit
+                                    netBalance < 0 -> BadgeTone.Debit
+                                    else -> BadgeTone.Neutral
+                                }
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(Spacing.sm))
 
-                        AnimatedBalanceText(
-                            amount = Math.abs(netBalance),
-                            currencySymbol = currencySymbol,
+                        val formattedNetBalance = remember(netBalance, currencySymbol) {
+                            Formatters.formatCurrency(Math.abs(netBalance), currencySymbol)
+                        }
+                        AnimatedRollingText(
+                            text = formattedNetBalance,
+                            numericValue = Math.abs(netBalance),
                             style = MaterialTheme.typography.headlineLarge.copy(
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.SemiBold
                             ),
                             color = when {
-                                netBalance > 0 -> if (isDark) StatusEmerald else CreditGreenDark
-                                netBalance < 0 -> if (isDark) StatusRed else DebitRedDark
+                                netBalance > 0 -> ledgerColors.creditStrong
+                                netBalance < 0 -> ledgerColors.debitStrong
                                 else -> MaterialTheme.colorScheme.onSurface
                             },
                             modifier = balanceSharedModifier
@@ -581,20 +588,24 @@ fun CustomerDetailScreen(
                         ) {
                             Surface(
                                 onClick = {
-                                    com.example.core.common.CustomerStatementPdfGenerator.generateAndShareStatement(
-                                        context = context,
-                                        customer = customer,
-                                        transactions = transactions,
-                                        businessName = businessName,
-                                        businessPhone = businessPhone,
-                                        businessAddress = businessAddress,
-                                        upiId = upiId,
-                                        currencySymbol = currencySymbol
-                                    )
+                                    if (archivedTransactions.isNotEmpty()) {
+                                        showPdfOptionsDialog = true
+                                    } else {
+                                        com.example.core.common.CustomerStatementPdfGenerator.generateAndShareStatement(
+                                            context = context,
+                                            customer = customer,
+                                            transactions = transactions,
+                                            businessName = businessName,
+                                            businessPhone = businessPhone,
+                                            businessAddress = businessAddress,
+                                            upiId = upiId,
+                                            currencySymbol = currencySymbol
+                                        )
+                                    }
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Medium,
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
                                 modifier = Modifier.testTag("share_statement_pdf_button")
                             ) {
                                 Row(
@@ -602,8 +613,8 @@ fun CustomerDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = CreditGreen, modifier = Modifier.size(14.dp))
-                                    Text("PDF Statement", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, tint = CreditGreen, modifier = Modifier.size(14.dp))
+                                    Text("PDF Statement", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                 }
                             }
 
@@ -622,9 +633,9 @@ fun CustomerDetailScreen(
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, "Send Payment Reminder"))
                                     },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = StatusEmerald.copy(alpha = 0.15f),
-                                    border = BorderStroke(1.dp, StatusEmerald.copy(alpha = 0.35f)),
+                                    shape = AppShapes.Medium,
+                                    color = LocalLedgerColors.current.creditContainer,
+                                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                     modifier = Modifier.testTag("whatsapp_upi_reminder_button")
                                 ) {
                                     Row(
@@ -632,8 +643,8 @@ fun CustomerDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        Icon(Icons.Default.Send, contentDescription = null, tint = CreditGreenDark, modifier = Modifier.size(14.dp))
-                                        Text("Remind + UPI", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = badgeTextColor)
+                                        Icon(Icons.Outlined.Send, contentDescription = null, tint = LocalLedgerColors.current.creditStrong, modifier = Modifier.size(14.dp))
+                                        Text("Remind + UPI", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = LocalLedgerColors.current.creditStrong, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -646,29 +657,30 @@ fun CustomerDetailScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = 16.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "Transactions (${transactions.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                        fontWeight = FontWeight.SemiBold
                     )
 
-                    if (transactions.size >= 2) {
-                        val hasOld = oldTransactions.size >= 2
+                    if (transactions.isNotEmpty() || archivedTransactions.isNotEmpty()) {
+                        val hasOld = oldTransactions.isNotEmpty()
+                        val hasArchived = archivedTransactions.isNotEmpty()
+                        val highlight = hasOld || hasArchived
                         Surface(
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                mergeDefaultOldOnly = hasOld
-                                mergeCandidates = if (hasOld) oldTransactions else transactions
+                                AppHaptics.light(view)
+                                showCompactLedgerSheet = true
                             },
-                            shape = RoundedCornerShape(50),
-                            color = if (hasOld) StatusEmerald.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            shape = AppShapes.Pill,
+                            color = if (highlight) StatusEmerald.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                             border = BorderStroke(
-                                1.dp,
-                                if (hasOld) StatusEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                0.5.dp,
+                                if (highlight) StatusEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                             ),
                             modifier = Modifier.testTag("compact_merge_txns_button")
                         ) {
@@ -678,16 +690,22 @@ fun CustomerDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.CallMerge,
-                                    contentDescription = "Merge older transactions",
-                                    tint = if (hasOld) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = Icons.Outlined.ViewAgenda,
+                                    contentDescription = com.example.ui.i18n.AppStrings.compactView(currentLang),
+                                    tint = if (highlight) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = if (hasOld) "Compact 30d+ (${oldTransactions.size})" else "Merge",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (hasOld) CreditGreenDark else MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (hasOld) {
+                                        "${com.example.ui.i18n.AppStrings.compactView(currentLang)} (${oldTransactions.size})"
+                                    } else {
+                                        com.example.ui.i18n.AppStrings.compactView(currentLang)
+                                    },
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = if (highlight) CreditGreenDark else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -695,110 +713,190 @@ fun CustomerDetailScreen(
                 }
             }
 
-            if (transactions.isEmpty()) {
+            if (showTxnSkeleton) {
+                item(key = "transactions_skeleton", contentType = "skeleton") {
+                    TransactionListSkeleton(count = 5)
+                }
+            } else if (transactions.isEmpty()) {
                 item(key = "transactions_empty_state", contentType = "empty_state") {
                     PremiumEmptyState(
-                        title = "No collections logged for this period.",
-                        subtitle = "Swipe from the bottom or tap below to record a sale or payment.",
-                        modifier = Modifier.padding(top = 16.dp)
+                        type = EmptyStateType.TRANSACTIONS,
+                        title = com.example.ui.i18n.AppStrings.noTransactionsTitle(currentLang),
+                        subtitle = com.example.ui.i18n.AppStrings.noTransactionsSubtitle(currentLang),
+                        modifier = Modifier.padding(top = Spacing.lg)
                     )
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = transactions,
-                    key = { it.id },
-                    contentType = { txn ->
+                    key = { _, txn -> txn.id },
+                    contentType = { _, txn ->
                         when {
                             txn.isMergedParent() -> "customer_txn_merged"
                             txn.type == TransactionType.GAVE_CREDIT.name || txn.type == TransactionType.INVOICE_BILL.name -> "customer_txn_credit"
                             else -> "customer_txn_payment"
                         }
                     }
-                ) { txn ->
+                ) { index, txn ->
+                    val topGap = if (index == 0) {
+                        0.dp
+                    } else {
+                        val prevTxn = transactions[index - 1]
+                        if (Formatters.isSameCalendarDay(prevTxn.date, txn.date)) Spacing.xs else Spacing.md
+                    }
                     val isSelected = selectedTxnIds.contains(txn.id)
                     val assocInvoice = invoicesMap[txn.invoiceRef]
-                    if (txn.isMergedParent()) {
-                        val isExpanded = expandedMergedIds.contains(txn.id)
-                        MergedTransactionCard(
-                            txn = txn,
-                            currencySymbol = currencySymbol,
-                            isSelected = isSelected,
-                            isExpanded = isExpanded,
-                            onToggleExpand = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                expandedMergedIds = if (isExpanded) {
-                                    expandedMergedIds - txn.id
-                                } else {
-                                    expandedMergedIds + txn.id
-                                }
-                            },
-                            onClick = {
-                                if (isSelectionMode) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
-                                } else {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    expandedMergedIds = if (isExpanded) {
-                                        expandedMergedIds - txn.id
-                                    } else {
-                                        expandedMergedIds + txn.id
-                                    }
-                                }
-                            },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
-                            },
-                            onEditNote = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editingTxn = txn
-                            },
-                            onUnmerge = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                expandedMergedIds = expandedMergedIds - txn.id
-                                onUnmergeTransaction(txn)
-                            },
-                            onDelete = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                deletingMergedTxn = txn
-                            }
-                        )
-                    } else {
-                        SwipeableTransactionItemCard(
-                            txn = txn,
-                            currencySymbol = currencySymbol,
-                            isSelected = isSelected,
-                            onClick = {
-                                if (isSelectionMode) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
-                                } else {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    previewReceiptData = ReceiptGenerator.createReceiptData(
-                                        txn = txn,
-                                        customer = customer,
-                                        businessName = businessName,
-                                        businessAddress = businessAddress,
-                                        businessPhone = businessPhone,
-                                        upiId = upiId,
-                                        currencySymbol = currencySymbol,
-                                        associatedInvoice = assocInvoice
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = AppMotion.fadeInSpec(detailReducedMotion),
+                                fadeOutSpec = AppMotion.fadeOutSpec(detailReducedMotion),
+                                placementSpec = AppMotion.standardIntOffsetSpec(detailReducedMotion)
+                            )
+                            .padding(top = topGap)
+                    ) {
+                        if (txn.isMergedParent()) {
+                            val isExpanded = expandedMergedIds.contains(txn.id)
+                            val ledgerColors = LocalLedgerColors.current
+                            val primaryColor = MaterialTheme.colorScheme.primary
+                            val mergedSwipeActions = remember(txn.id, primaryColor, ledgerColors.debit) {
+                                listOf(
+                                    SwipeActionItem(
+                                        label = "Unmerge",
+                                        icon = Icons.Outlined.CallSplit,
+                                        containerColor = primaryColor,
+                                        contentColor = Color.White,
+                                        onClick = {
+                                            AppHaptics.medium(view)
+                                            expandedMergedIds = expandedMergedIds - txn.id
+                                            onUnmergeTransaction(txn)
+                                        },
+                                        testTag = "merged_swipe_unmerge_${txn.id}"
+                                    ),
+                                    SwipeActionItem(
+                                        label = "Delete",
+                                        icon = Icons.Outlined.Delete,
+                                        containerColor = ledgerColors.debit,
+                                        contentColor = Color.White,
+                                        onClick = { deletingMergedTxn = txn },
+                                        testTag = "merged_swipe_delete_${txn.id}"
                                     )
-                                }
-                            },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
-                            },
-                            onEdit = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editingTxn = txn
-                            },
-                            onDelete = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onDeleteTransaction(txn)
+                                )
                             }
-                        )
+                            SwipeActionRow(
+                                itemKey = txn.id,
+                                controller = swipeController,
+                                actions = mergedSwipeActions,
+                                enabled = !isSelectionMode,
+                                shape = AppShapes.Large
+                            ) {
+                                MergedTransactionCard(
+                                    txn = txn,
+                                    currencySymbol = currencySymbol,
+                                    isSelected = isSelected,
+                                    isExpanded = isExpanded,
+                                    onToggleExpand = {
+                                        expandedMergedIds = if (isExpanded) {
+                                            expandedMergedIds - txn.id
+                                        } else {
+                                            expandedMergedIds + txn.id
+                                        }
+                                    },
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            AppHaptics.selection(view)
+                                            selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
+                                        } else {
+                                            expandedMergedIds = if (isExpanded) {
+                                                expandedMergedIds - txn.id
+                                            } else {
+                                                expandedMergedIds + txn.id
+                                            }
+                                        }
+                                    },
+                                    onLongClick = {
+                                        AppHaptics.medium(view)
+                                        selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
+                                    },
+                                    onEditNote = {
+                                        editingTxn = txn
+                                    },
+                                    onUnmerge = {
+                                        AppHaptics.medium(view)
+                                        expandedMergedIds = expandedMergedIds - txn.id
+                                        onUnmergeTransaction(txn)
+                                    },
+                                    onDelete = {
+                                        deletingMergedTxn = txn
+                                    }
+                                )
+                            }
+                        } else {
+                            val ledgerColors = LocalLedgerColors.current
+                            val primaryColor = MaterialTheme.colorScheme.primary
+                            val txnSwipeActions = remember(txn.id, primaryColor, ledgerColors.debit) {
+                                listOf(
+                                    SwipeActionItem(
+                                        label = "Edit",
+                                        icon = Icons.Outlined.Edit,
+                                        containerColor = primaryColor,
+                                        contentColor = Color.White,
+                                        onClick = { editingTxn = txn },
+                                        testTag = "txn_swipe_edit_${txn.id}"
+                                    ),
+                                    SwipeActionItem(
+                                        label = "Delete",
+                                        icon = Icons.Outlined.Delete,
+                                        containerColor = ledgerColors.debit,
+                                        contentColor = Color.White,
+                                        onClick = { deletingSingleTxn = txn },
+                                        testTag = "txn_swipe_delete_${txn.id}"
+                                    )
+                                )
+                            }
+                            SwipeActionRow(
+                                itemKey = txn.id,
+                                controller = swipeController,
+                                actions = txnSwipeActions,
+                                enabled = !isSelectionMode,
+                                shape = AppShapes.Large
+                            ) {
+                                SwipeableTransactionItemCard(
+                                    txn = txn,
+                                    currencySymbol = currencySymbol,
+                                    isSelected = isSelected,
+                                    isSelectionMode = isSelectionMode,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            AppHaptics.selection(view)
+                                            selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
+                                        } else {
+                                            previewReceiptData = ReceiptGenerator.createReceiptData(
+                                                txn = txn,
+                                                customer = customer,
+                                                businessName = businessName,
+                                                businessAddress = businessAddress,
+                                                businessPhone = businessPhone,
+                                                upiId = upiId,
+                                                currencySymbol = currencySymbol,
+                                                associatedInvoice = assocInvoice
+                                            )
+                                        }
+                                    },
+                                    onToggleSelect = {
+                                        AppHaptics.medium(view)
+                                        selectedTxnIds = if (isSelected) selectedTxnIds - txn.id else selectedTxnIds + txn.id
+                                    },
+                                    onEdit = {
+                                        editingTxn = txn
+                                    },
+                                    onDelete = {
+                                        deletingSingleTxn = txn
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -836,27 +934,16 @@ fun CustomerDetailScreen(
     }
 
     if (showDeleteCustomerConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteCustomerConfirmDialog = false },
-            title = { Text("Delete Customer?") },
-            text = { Text("Delete ${customer.name} and all associated records?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteCustomerConfirmDialog = false
-                        onDeleteCustomer(customer.id)
-                        onBackClick()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DebitRed)
-                ) {
-                    Text("Delete")
-                }
+        ConfirmActionSheet(
+            title = "Delete Customer?",
+            message = "Delete ${customer.name} and all associated records?",
+            confirmLabel = "Delete",
+            onConfirm = {
+                showDeleteCustomerConfirmDialog = false
+                onDeleteCustomer(customer.id)
+                onBackClick()
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteCustomerConfirmDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showDeleteCustomerConfirmDialog = false }
         )
     }
 
@@ -865,71 +952,57 @@ fun CustomerDetailScreen(
         val underlyingCount = selectedList.sumOf {
             if (it.isMergedParent() && it.mergedChildren.isNotEmpty()) it.mergedChildren.size else 1
         }
-        AlertDialog(
-            onDismissRequest = { showDeleteTxnsConfirmDialog = false },
-            title = { Text("Delete ${selectedTxnIds.size} Selected?") },
-            text = {
-                Text(
-                    if (underlyingCount > selectedList.size) {
-                        "This will delete ${selectedList.size} selected item(s) including $underlyingCount underlying entries."
-                    } else {
-                        "Selected items will be deleted."
-                    }
-                )
+        ConfirmActionSheet(
+            title = "Delete ${selectedTxnIds.size} Selected?",
+            message = if (underlyingCount > selectedList.size) {
+                "This will delete ${selectedList.size} selected item(s) including $underlyingCount underlying entries."
+            } else {
+                "Selected transactions will be moved to trash."
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteSelectedTransactions(selectedList)
-                        selectedTxnIds = emptySet()
-                        showDeleteTxnsConfirmDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DebitRed)
-                ) {
-                    Text("Delete")
-                }
+            confirmLabel = "Delete",
+            onConfirm = {
+                onDeleteSelectedTransactions(selectedList)
+                selectedTxnIds = emptySet()
+                showDeleteTxnsConfirmDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteTxnsConfirmDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showDeleteTxnsConfirmDialog = false }
+        )
+    }
+
+    val singleTxnToDelete = deletingSingleTxn
+    if (singleTxnToDelete != null) {
+        val amountFormatted = Formatters.formatCurrency(singleTxnToDelete.amount, currencySymbol)
+        ConfirmActionSheet(
+            title = "Delete Transaction?",
+            message = "Remove this $amountFormatted entry from ${customer.name}'s ledger?",
+            confirmLabel = "Delete",
+            onConfirm = {
+                onDeleteTransaction(singleTxnToDelete)
+                deletingSingleTxn = null
+            },
+            onDismiss = { deletingSingleTxn = null },
+            confirmTestTag = "confirm_delete_txn_button"
         )
     }
 
     val mergedToDelete = deletingMergedTxn
     if (mergedToDelete != null) {
         val childCount = mergedToDelete.mergedChildren.size
-        AlertDialog(
-            onDismissRequest = { deletingMergedTxn = null },
-            title = { Text("Delete Merged Entry?") },
-            text = {
-                Text(
-                    if (childCount > 0) {
-                        "This will delete all $childCount underlying entries inside \"${mergedToDelete.description.ifBlank { "Merged Entry" }}\". You can also use Unmerge to restore them instead."
-                    } else {
-                        "Delete this merged entry?"
-                    }
-                )
+        ConfirmActionSheet(
+            title = "Delete Merged Entry?",
+            message = if (childCount > 0) {
+                "This will delete all $childCount underlying entries inside \"${mergedToDelete.description.ifBlank { "Merged Entry" }}\". You can also use Unmerge to restore them instead."
+            } else {
+                "Delete this merged entry?"
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteTransaction(mergedToDelete)
-                        expandedMergedIds = expandedMergedIds - mergedToDelete.id
-                        deletingMergedTxn = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DebitRed),
-                    modifier = Modifier.testTag("confirm_delete_merged_button")
-                ) {
-                    Text(if (childCount > 0) "Delete All ($childCount)" else "Delete")
-                }
+            confirmLabel = if (childCount > 0) "Delete All ($childCount)" else "Delete",
+            onConfirm = {
+                onDeleteTransaction(mergedToDelete)
+                expandedMergedIds = expandedMergedIds - mergedToDelete.id
+                deletingMergedTxn = null
             },
-            dismissButton = {
-                TextButton(onClick = { deletingMergedTxn = null }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { deletingMergedTxn = null },
+            confirmTestTag = "confirm_delete_merged_button"
         )
     }
 
@@ -972,6 +1045,106 @@ fun CustomerDetailScreen(
             }
         )
     }
+
+    if (showPdfOptionsDialog) {
+        var includeArchivedInStatement by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { showPdfOptionsDialog = false },
+            title = { Text("PDF Statement", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${customer.name} has ${archivedTransactions.size} archived history entries.",
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppShapes.Medium)
+                            .clickable { includeArchivedInStatement = !includeArchivedInStatement }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Checkbox(
+                            checked = includeArchivedInStatement,
+                            onCheckedChange = { includeArchivedInStatement = it }
+                        )
+                        Text(
+                            text = com.example.ui.i18n.AppStrings.includeArchivedInPdf(currentLang),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPdfOptionsDialog = false
+                        com.example.core.common.CustomerStatementPdfGenerator.generateAndShareStatement(
+                            context = context,
+                            customer = customer,
+                            transactions = transactions,
+                            businessName = businessName,
+                            businessPhone = businessPhone,
+                            businessAddress = businessAddress,
+                            upiId = upiId,
+                            currencySymbol = currencySymbol,
+                            archivedTransactions = archivedTransactions,
+                            includeArchived = includeArchivedInStatement
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CreditGreen)
+                ) {
+                    Text("Share PDF", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPdfOptionsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showCompactLedgerSheet) {
+        CompactLedgerModalSheet(
+            customerName = customer.name,
+            activeTransactions = transactions,
+            oldTransactions = oldTransactions,
+            archivedTransactions = archivedTransactions,
+            netBalance = netBalance,
+            currencySymbol = currencySymbol,
+            onDismiss = { showCompactLedgerSheet = false },
+            onClearAndStartFresh = {
+                showCompactLedgerSheet = false
+                onClearAndStartFresh()
+            },
+            onShowNonZeroBalanceWarning = {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        com.example.ui.i18n.AppStrings.clearLedgerBalanceNotZeroMessage(currentLang)
+                    )
+                }
+            },
+            onSharePdfWithArchived = {
+                showCompactLedgerSheet = false
+                com.example.core.common.CustomerStatementPdfGenerator.generateAndShareStatement(
+                    context = context,
+                    customer = customer,
+                    transactions = transactions,
+                    businessName = businessName,
+                    businessPhone = businessPhone,
+                    businessAddress = businessAddress,
+                    upiId = upiId,
+                    currencySymbol = currencySymbol,
+                    archivedTransactions = archivedTransactions,
+                    includeArchived = true
+                )
+            }
+        )
+    }
 }
 
 /**
@@ -986,8 +1159,9 @@ fun SwipeableTransactionItemCard(
     txn: TransactionEntity,
     currencySymbol: String,
     isSelected: Boolean = false,
+    isSelectionMode: Boolean = false,
     onClick: () -> Unit = {},
-    onLongClick: () -> Unit = {},
+    onToggleSelect: () -> Unit = {},
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {}
 ) {
@@ -995,37 +1169,46 @@ fun SwipeableTransactionItemCard(
     val isDue = txn.status == "DUE" || (isGaveCredit && txn.status != "PAID")
     val isSettledPaid = txn.status == "PAID"
     val isDark = isAppInDarkTheme()
+    val ledgerColors = LocalLedgerColors.current
+    val view = LocalView.current
+    var showContextMenu by remember(txn.id) { mutableStateOf(false) }
 
-    // Clean, direct interaction card without swipe gesture
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-        ),
-        border = if (isSelected) BorderStroke(2.dp, PrimaryIndigo)
-                 else if (isDark) BorderStroke(1.dp, DarkBorder)
-                 else null,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .shadow(
-                elevation = if (isSelected) 8.dp else 4.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = Color(0x06000000),
-                spotColor = Color(0x0C000000)
-            )
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        Row(
+    val cardInteractionSource = remember(txn.id) { MutableInteractionSource() }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        // Clean, direct interaction card with iOS press scale & alpha dim (no Material ripple)
+        Card(
+            shape = AppShapes.Large,
+            colors = CardDefaults.cardColors(
+                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface
+            ),
+            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                     else restingCardBorder(isDark),
+            elevation = CardDefaults.cardElevation(defaultElevation = CardElevations.Resting),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .cardPressScale(interactionSource = cardInteractionSource)
+                .clip(AppShapes.Large)
+                .combinedClickable(
+                    interactionSource = cardInteractionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = {
+                        if (isSelectionMode) {
+                            onToggleSelect()
+                        } else {
+                            AppHaptics.medium(view)
+                            showContextMenu = true
+                        }
+                    }
+                )
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 // Selection or Status Icon
                 if (isSelected) {
                     Surface(
@@ -1034,7 +1217,7 @@ fun SwipeableTransactionItemCard(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
                 } else {
@@ -1046,7 +1229,7 @@ fun SwipeableTransactionItemCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isSettledPaid) Icons.Default.CheckCircle else if (isGaveCredit) Icons.Default.ArrowOutward else Icons.Default.SouthWest,
+                            imageVector = if (isSettledPaid) Icons.Outlined.CheckCircle else if (isGaveCredit) Icons.Outlined.ArrowOutward else Icons.Outlined.SouthWest,
                             contentDescription = null,
                             tint = if (isSettledPaid) CreditGreen else if (isGaveCredit) DebitRed else CreditGreen,
                             modifier = Modifier.size(20.dp)
@@ -1069,7 +1252,7 @@ fun SwipeableTransactionItemCard(
                         Text(
                             text = descText,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1098,7 +1281,7 @@ fun SwipeableTransactionItemCard(
                     }
                     Text(
                         text = formattedDateTime,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
@@ -1111,7 +1294,7 @@ fun SwipeableTransactionItemCard(
                         val showModeBadge = !(modeText.equals("DUE", ignoreCase = true) && isDue)
                         if (showModeBadge) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = AppShapes.Small,
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.padding(top = 2.dp)
                             ) {
@@ -1121,10 +1304,10 @@ fun SwipeableTransactionItemCard(
                                 ) {
                                     Icon(
                                         imageVector = when (modeText.uppercase()) {
-                                            "UPI" -> Icons.Default.QrCode
-                                            "BANK", "TRANSFER" -> Icons.Default.AccountBalance
-                                            "CHEQUE" -> Icons.Default.Receipt
-                                            else -> Icons.Default.Payments
+                                            "UPI" -> Icons.Outlined.QrCode
+                                            "BANK", "TRANSFER" -> Icons.Outlined.AccountBalance
+                                            "CHEQUE" -> Icons.Outlined.Receipt
+                                            else -> Icons.Outlined.Payments
                                         },
                                         contentDescription = null,
                                         modifier = Modifier.size(12.dp),
@@ -1134,7 +1317,7 @@ fun SwipeableTransactionItemCard(
                                     Text(
                                         text = modeText.uppercase(),
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1144,57 +1327,21 @@ fun SwipeableTransactionItemCard(
 
                         // Status Badge (PAID or DUE)
                         if (isSettledPaid) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = CreditGreenLight,
+                            TintedBadge(
+                                text = "PAID",
+                                tone = BadgeTone.Credit,
+                                icon = Icons.Outlined.CheckCircle,
+                                compact = true,
                                 modifier = Modifier.padding(top = 2.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(11.dp),
-                                        tint = CreditGreen
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "PAID",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        color = CreditGreen
-                                    )
-                                }
-                            }
+                            )
                         } else if (isDue) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFFFEF3C7),
+                            TintedBadge(
+                                text = "DUE",
+                                tone = BadgeTone.Warning,
+                                icon = Icons.Outlined.Schedule,
+                                compact = true,
                                 modifier = Modifier.padding(top = 2.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(11.dp),
-                                        tint = Color(0xFFD97706)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "DUE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        color = Color(0xFFB45309)
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -1205,54 +1352,68 @@ fun SwipeableTransactionItemCard(
                     val formattedAmount = remember(txn.amount, currencySymbol, displayPrefix) {
                         displayPrefix + Formatters.formatCurrency(txn.amount, currencySymbol)
                     }
+                    val amountColor = if (isSettledPaid) ledgerColors.creditStrong else if (isGaveCredit) ledgerColors.debitStrong else ledgerColors.creditStrong
                     Text(
                         text = formattedAmount,
                         style = MaterialTheme.typography.titleMedium.tabularNumbers(),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isSettledPaid) CreditGreen else if (isGaveCredit) DebitRed else CreditGreen
+                        fontWeight = FontWeight.SemiBold,
+                        color = amountColor
                     )
 
                     Text(
                         text = if (isSettledPaid) "Settled" else if (isGaveCredit) "Sale on credit" else "Payment received",
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSettledPaid) CreditGreen else if (isGaveCredit) DebitRed else CreditGreen
+                        fontWeight = FontWeight.Medium,
+                        color = amountColor
                     )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = onEdit,
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Transaction",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Transaction",
-                                tint = DebitRed.copy(alpha = 0.75f),
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
                 }
             }
         }
+
+        DropdownMenu(
+            expanded = showContextMenu,
+            onDismissRequest = { showContextMenu = false },
+            containerColor = elevatedSurfaceColor(isDark),
+            shape = AppShapes.Large
+        ) {
+            DropdownMenuItem(
+                text = { Text("Edit", fontWeight = FontWeight.Medium) },
+                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = {
+                    showContextMenu = false
+                    AppHaptics.light(view)
+                    onEdit()
+                },
+                modifier = Modifier.testTag("txn_menu_edit_${txn.id}")
+            )
+            DropdownMenuItem(
+                text = { Text("Select", fontWeight = FontWeight.Medium) },
+                leadingIcon = { Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = {
+                    showContextMenu = false
+                    onToggleSelect()
+                },
+                modifier = Modifier.testTag("txn_menu_select_${txn.id}")
+            )
+            DropdownMenuItem(
+                text = { Text("Delete", fontWeight = FontWeight.Medium, color = ledgerColors.debitStrong) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.Delete,
+                        contentDescription = null,
+                        tint = ledgerColors.debitStrong,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    showContextMenu = false
+                    onDelete()
+                },
+                modifier = Modifier.testTag("txn_menu_delete_${txn.id}")
+            )
+        }
     }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1299,34 +1460,31 @@ fun MergedTransactionCard(
         isNetDebit -> "Sale on credit"
         else -> "Payment received"
     }
-    val chevronRotation by animateFloatAsState(
+    val reducedMotion = LocalReducedMotion.current
+    val cardInteractionSource = remember(txn.id) { MutableInteractionSource() }
+    val chevronRotation = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = AppMotion.standardSpec(reducedMotion),
         label = "MergedChevronRotation"
     )
     var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = AppShapes.Large,
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
         ),
-        border = when {
-            isSelected -> BorderStroke(2.dp, PrimaryIndigo)
-            isDark -> BorderStroke(1.dp, DarkBorder)
-            else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        },
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                 else restingCardBorder(isDark),
+        elevation = CardDefaults.cardElevation(defaultElevation = CardElevations.Resting),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .shadow(
-                elevation = if (isSelected) 8.dp else 4.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = Color(0x06000000),
-                spotColor = Color(0x0C000000)
-            )
+            .cardPressScale(interactionSource = cardInteractionSource)
+            .clip(AppShapes.Large)
             .combinedClickable(
+                interactionSource = cardInteractionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -1347,7 +1505,7 @@ fun MergedTransactionCard(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
                 } else {
@@ -1359,7 +1517,7 @@ fun MergedTransactionCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CallMerge,
+                            imageVector = Icons.Outlined.CallMerge,
                             contentDescription = "Merged Transaction",
                             tint = accentColor,
                             modifier = Modifier.size(20.dp)
@@ -1384,8 +1542,8 @@ fun MergedTransactionCard(
                     }
                     Text(
                         text = titleText,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall.tabularNumbers(),
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1400,56 +1558,21 @@ fun MergedTransactionCard(
                         } else {
                             "MERGED"
                         }
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CallMerge,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(11.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = badgeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        TintedBadge(
+                            text = badgeLabel,
+                            tone = BadgeTone.Neutral,
+                            icon = Icons.Outlined.CallMerge,
+                            tabularDigits = true,
+                            compact = true
+                        )
 
                         if (showDueBadge) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFFFEF3C7)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(11.dp),
-                                        tint = Color(0xFFD97706)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "DUE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        color = Color(0xFFB45309)
-                                    )
-                                }
-                            }
+                            TintedBadge(
+                                text = "DUE",
+                                tone = BadgeTone.Warning,
+                                icon = Icons.Outlined.Schedule,
+                                compact = true
+                            )
                         }
                     }
                 }
@@ -1459,14 +1582,14 @@ fun MergedTransactionCard(
                     Text(
                         text = amountDisplay,
                         style = MaterialTheme.typography.titleMedium.tabularNumbers(),
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         color = accentColor
                     )
 
                     Text(
                         text = subtitleText,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = accentColor
                     )
 
@@ -1484,7 +1607,7 @@ fun MergedTransactionCard(
                                     .testTag("merged_actions_menu_${txn.id}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.MoreVert,
+                                    imageVector = Icons.Outlined.MoreVert,
                                     contentDescription = "Merged entry actions",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -1499,7 +1622,7 @@ fun MergedTransactionCard(
                                         text = { Text("Unmerge (${children.size} entries)") },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Default.CallSplit,
+                                                imageVector = Icons.Outlined.CallSplit,
                                                 contentDescription = null,
                                                 tint = StatusEmerald
                                             )
@@ -1515,7 +1638,7 @@ fun MergedTransactionCard(
                                     text = { Text("Edit Note") },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
+                                            imageVector = Icons.Outlined.Edit,
                                             contentDescription = null
                                         )
                                     },
@@ -1529,7 +1652,7 @@ fun MergedTransactionCard(
                                     text = { Text("Delete", color = DebitRed) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Delete,
+                                            imageVector = Icons.Outlined.Delete,
                                             contentDescription = null,
                                             tint = DebitRed
                                         )
@@ -1550,12 +1673,12 @@ fun MergedTransactionCard(
                                 .testTag("merged_expand_chevron_${txn.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = if (isExpanded) "Collapse merged details" else "Expand merged details",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(20.dp)
-                                    .rotate(chevronRotation)
+                                    .graphicsLayer { rotationZ = chevronRotation.value }
                             )
                         }
                     }
@@ -1566,21 +1689,18 @@ fun MergedTransactionCard(
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                    animationSpec = AppMotion.standardIntSizeSpec(reducedMotion)
+                ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)),
                 exit = shrinkVertically(
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                ) + fadeOut(animationSpec = tween(durationMillis = 150))
+                    animationSpec = AppMotion.standardIntSizeSpec(reducedMotion)
+                ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150))
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                 ) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    )
+                    HairlineDivider(modifier = Modifier.padding(bottom = 10.dp))
 
                     if (children.isEmpty()) {
                         Text(
@@ -1630,12 +1750,12 @@ fun MergedTransactionCard(
                             OutlinedButton(
                                 onClick = onEditNote,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Medium,
                                 modifier = Modifier
                                     .height(32.dp)
                                     .testTag("expanded_edit_note_button_${txn.id}")
                             ) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Edit Note", fontSize = 11.5.sp)
                             }
@@ -1643,14 +1763,14 @@ fun MergedTransactionCard(
                             OutlinedButton(
                                 onClick = onUnmerge,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = AppShapes.Medium,
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = CreditGreenDark),
-                                border = BorderStroke(1.dp, StatusEmerald.copy(alpha = 0.5f)),
+                                border = BorderStroke(0.5.dp, StatusEmerald.copy(alpha = 0.5f)),
                                 modifier = Modifier
                                     .height(32.dp)
                                     .testTag("expanded_unmerge_button_${txn.id}")
                             ) {
-                                Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Outlined.CallSplit, contentDescription = null, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Unmerge", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -1702,7 +1822,7 @@ private fun MergedChildRow(
             )
             Text(
                 text = childDateTime,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                 fontSize = 10.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1712,7 +1832,7 @@ private fun MergedChildRow(
             text = childAmountText,
             style = MaterialTheme.typography.bodySmall.tabularNumbers(),
             fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = childColor
         )
     }
@@ -1728,18 +1848,13 @@ fun SoftCircularActionButton(
     tint: Color,
     onClick: () -> Unit
 ) {
+    val isDark = isAppInDarkTheme()
     Box(
         modifier = Modifier
             .size(40.dp)
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                ambientColor = Color(0x08000000),
-                spotColor = Color(0x0E000000)
-            )
             .clip(CircleShape)
-            .background(androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-            .border(0.5.dp, Color(0xFFF1F5F9), CircleShape)
+            .background(if (isDark) DarkSurface else MaterialTheme.colorScheme.surface)
+            .border(restingCardBorder(isDark), CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = true),
@@ -1776,7 +1891,7 @@ private fun MergeTransactionsDialog(
     ) -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val thirtyDaysAgoMs = remember { System.currentTimeMillis() - (30L * 24L * 3600L * 1000L) }
 
     val openedFromAllOrOld = initialCandidates.size == allCustomerTransactions.size ||
@@ -1826,14 +1941,19 @@ private fun MergeTransactionsDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = if (isDark) Color(0xFF1C1C1E) else Color.White,
-            border = BorderStroke(1.dp, if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB)),
-            tonalElevation = 6.dp,
+            shape = AppShapes.XLarge,
+            color = elevatedSurfaceColor(isDark),
+            border = restingCardBorder(isDark),
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .widthIn(max = 500.dp)
+                .softCardShadow(
+                    isDark = isDark,
+                    shape = AppShapes.XLarge,
+                    elevation = CardElevations.Modal
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -1858,7 +1978,7 @@ private fun MergeTransactionsDialog(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.CallMerge,
+                                    imageVector = Icons.Outlined.CallMerge,
                                     contentDescription = null,
                                     tint = StatusEmerald,
                                     modifier = Modifier.size(20.dp)
@@ -1869,7 +1989,7 @@ private fun MergeTransactionsDialog(
                             Text(
                                 text = "Merge into Single Entry",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = "All originals stay viewable inside the merged row",
@@ -1880,20 +2000,20 @@ private fun MergeTransactionsDialog(
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(Icons.Outlined.Close, contentDescription = "Close")
                     }
                 }
 
                 if (openedFromAllOrOld && oldTransactionsCount >= 2 && allCustomerTransactions.size > oldTransactionsCount) {
                     Surface(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             filterOldOnly = !filterOldOnly
+                            AppHaptics.toggle(view, filterOldOnly)
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         color = if (filterOldOnly) StatusEmerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         border = BorderStroke(
-                            1.dp,
+                            0.5.dp,
                             if (filterOldOnly) StatusEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         ),
                         modifier = Modifier.fillMaxWidth()
@@ -1908,71 +2028,54 @@ private fun MergeTransactionsDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.History,
+                                    imageVector = Icons.Outlined.History,
                                     contentDescription = null,
                                     tint = if (filterOldOnly) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "30+ days old only ($oldTransactionsCount)",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 )
                             }
-                            Switch(
+                            IOSSwitch(
                                 checked = filterOldOnly,
-                                onCheckedChange = { filterOldOnly = it }
+                                onCheckedChange = { filterOldOnly = it },
+                                contentDescription = "30+ days old only"
                             )
                         }
                     }
                 }
 
-                // Scope Chips (All / Debits Only / Credits Only)
+                // Scope Segmented Control (All / Debits / Credits)
                 if (poolDebits.size >= 2 || poolCredits.size >= 2) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "ENTRIES TO INCLUDE",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.7.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = scopeFilter == MergeScopeFilter.ALL_TYPES,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scopeFilter = MergeScopeFilter.ALL_TYPES
-                                },
-                                label = { Text("All (${basePool.size})", fontSize = 12.sp) },
-                                modifier = Modifier.testTag("merge_scope_all")
-                            )
+                        val scopeOptions = buildList {
+                            add(Triple(MergeScopeFilter.ALL_TYPES, "All (${basePool.size})", "merge_scope_all"))
                             if (poolDebits.size >= 2) {
-                                FilterChip(
-                                    selected = scopeFilter == MergeScopeFilter.DEBITS_ONLY,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        scopeFilter = MergeScopeFilter.DEBITS_ONLY
-                                    },
-                                    label = { Text("Debits (${poolDebits.size})", fontSize = 12.sp) },
-                                    modifier = Modifier.testTag("merge_scope_debits")
-                                )
+                                add(Triple(MergeScopeFilter.DEBITS_ONLY, "Debits (${poolDebits.size})", "merge_scope_debits"))
                             }
                             if (poolCredits.size >= 2) {
-                                FilterChip(
-                                    selected = scopeFilter == MergeScopeFilter.CREDITS_ONLY,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        scopeFilter = MergeScopeFilter.CREDITS_ONLY
-                                    },
-                                    label = { Text("Credits (${poolCredits.size})", fontSize = 12.sp) },
-                                    modifier = Modifier.testTag("merge_scope_credits")
-                                )
+                                add(Triple(MergeScopeFilter.CREDITS_ONLY, "Credits (${poolCredits.size})", "merge_scope_credits"))
                             }
                         }
+                        val selectedScopeIdx = scopeOptions.indexOfFirst { it.first == scopeFilter }.coerceAtLeast(0)
+                        IOSSegmentedControl(
+                            options = scopeOptions.map { it.second },
+                            selectedIndex = selectedScopeIdx,
+                            onOptionSelected = { idx -> scopeFilter = scopeOptions[idx].first },
+                            optionTestTags = scopeOptions.map { it.third }
+                        )
                     }
                 }
 
@@ -1990,10 +2093,11 @@ private fun MergeTransactionsDialog(
                         else -> "+ ${Formatters.formatCurrency(preview.absNetAmount, currencySymbol)} (Payment received)"
                     }
 
+                    val ledgerColors = LocalLedgerColors.current
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isDark) Color(0xFF141B17) else Color(0xFFF0FDF4),
-                        border = BorderStroke(1.dp, StatusEmerald.copy(alpha = 0.3f)),
+                        shape = AppShapes.Large,
+                        color = ledgerColors.creditContainer,
+                        border = BorderStroke(0.5.dp, ledgerColors.credit.copy(alpha = 0.28f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -2007,33 +2111,18 @@ private fun MergeTransactionsDialog(
                             ) {
                                 Text(
                                     text = "$flatCount ${if (flatCount == 1) "entry" else "entries"} \u2192 1 entry",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) StatusEmerald else CreditGreenDark
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = ledgerColors.creditStrong
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = StatusEmerald.copy(alpha = 0.16f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Verified,
-                                            contentDescription = null,
-                                            tint = StatusEmerald,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "Exact Balance",
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isDark) StatusEmerald else CreditGreenDark
-                                        )
-                                    }
-                                }
+                                TintedBadge(
+                                    text = "Exact Balance",
+                                    tone = BadgeTone.Credit,
+                                    icon = Icons.Outlined.Verified,
+                                    compact = true
+                                )
                             }
 
                             if (preview.debitSum > 0.0) {
@@ -2048,8 +2137,10 @@ private fun MergeTransactionsDialog(
                                     )
                                     Text(
                                         text = "\u2212 ${Formatters.formatCurrency(preview.debitSum, currencySymbol)}",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = AmountTextStyle.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
                                         color = DebitRed
                                     )
                                 }
@@ -2067,14 +2158,16 @@ private fun MergeTransactionsDialog(
                                     )
                                     Text(
                                         text = "+ ${Formatters.formatCurrency(preview.creditSum, currencySymbol)}",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = AmountTextStyle.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
                                         color = CreditGreen
                                     )
                                 }
                             }
 
-                            HorizontalDivider(color = StatusEmerald.copy(alpha = 0.2f))
+                            HairlineDivider(color = StatusEmerald.copy(alpha = 0.2f))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2084,12 +2177,14 @@ private fun MergeTransactionsDialog(
                                 Text(
                                     text = "Net Total",
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = netDisplayText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    style = AmountTextStyle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
                                     color = netDisplayColor
                                 )
                             }
@@ -2103,7 +2198,7 @@ private fun MergeTransactionsDialog(
                     onValueChange = { customDescription = it },
                     label = { Text("Title / Date Range") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = AppShapes.Medium,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("merge_summary_note_input")
@@ -2115,7 +2210,7 @@ private fun MergeTransactionsDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancel")
@@ -2123,21 +2218,21 @@ private fun MergeTransactionsDialog(
 
                     Button(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            AppHaptics.success(view)
                             onConfirmMerge(
                                 activeList,
                                 customDescription
                             )
                         },
                         enabled = isValidMerge,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AppShapes.Medium,
                         colors = ButtonDefaults.buttonColors(containerColor = CreditGreen),
                         modifier = Modifier
                             .weight(1.4f)
                             .testTag("confirm_merge_transactions_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CallMerge,
+                            imageVector = Icons.Outlined.CallMerge,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -2145,7 +2240,8 @@ private fun MergeTransactionsDialog(
                         val countLabel = preview?.flattenedChildren?.size ?: activeList.size
                         Text(
                             text = "Merge ($countLabel \u2192 1)",
-                            fontWeight = FontWeight.Bold
+                            style = LocalTextStyle.current.tabularNumbers(),
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

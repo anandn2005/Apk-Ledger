@@ -16,9 +16,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,10 +29,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import com.example.ui.AppHaptics
 import androidx.compose.ui.text.TextRange
 import com.example.ui.theme.*
 import androidx.compose.ui.text.TextStyle
@@ -58,12 +58,13 @@ fun AnimatedPillSearchBar(
     ),
     testTag: String = "animated_search_bar",
     enableVoiceSearch: Boolean = true,
+    onSearchActiveChange: ((Boolean) -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val focusManager = LocalFocusManager.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -92,42 +93,44 @@ fun AnimatedPillSearchBar(
         }
     }
 
+    val isSearchModeActive = isFocused || textFieldValue.text.isNotEmpty()
+    LaunchedEffect(isSearchModeActive) {
+        onSearchActiveChange?.invoke(isSearchModeActive)
+    }
+
     val isDark = isAppInDarkTheme()
 
     val containerColor = if (isFocused) {
-        if (isDark) DarkSurface else Color.White
+        if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     } else {
-        if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9)
+        MaterialTheme.colorScheme.surfaceVariant
     }
 
     val borderColor = if (isFocused) {
-        Color(0xFF379358)
+        MaterialTheme.colorScheme.primary
     } else {
-        if (isDark) DarkBorder else Color(0xFFE3EFE6)
+        restingCardBorderColor(isDark)
     }
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Expanding Search Pill Surface with prominent pill container
+        // Expanding Search Pill Surface with calm resting hairline border (no shadow)
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .shadow(
-                    elevation = if (isFocused) 3.dp else 0.5.dp,
-                    shape = CircleShape,
-                    spotColor = if (isFocused) Color(0xFF379358).copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.05f)
-                )
                 .border(
-                    width = if (isFocused) 1.5.dp else 1.dp,
-                    color = borderColor,
+                    width = if (isFocused) 1.5.dp else 0.5.dp,
+                    color = if (isFocused) borderColor else restingCardBorderColor(isDark),
                     shape = CircleShape
                 )
                 .clip(CircleShape)
                 .testTag(testTag),
             color = containerColor,
-            shape = CircleShape
+            shape = CircleShape,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier
@@ -137,9 +140,9 @@ fun AnimatedPillSearchBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.Search,
+                    imageVector = Icons.Outlined.Search,
                     contentDescription = "Search",
-                    tint = if (isFocused) Color(0xFF379358) else Color(0xFF8E8E93),
+                    tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp)
                 )
 
@@ -188,14 +191,13 @@ fun AnimatedPillSearchBar(
                 if (textFieldValue.text.isNotEmpty()) {
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             textFieldValue = TextFieldValue("")
                             onQueryChange("")
                         },
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = "Clear search",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -206,7 +208,7 @@ fun AnimatedPillSearchBar(
                 } else if (enableVoiceSearch) {
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            AppHaptics.light(view)
                             try {
                                 val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                     putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -222,9 +224,9 @@ fun AnimatedPillSearchBar(
                             .testTag("${testTag}_voice_btn")
                     ) {
                         Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Default.Mic,
+                            imageVector = Icons.Outlined.Mic,
                             contentDescription = "Voice search",
-                            tint = if (isFocused) Color(0xFF379358) else Color(0xFF8E8E93),
+                            tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -233,16 +235,21 @@ fun AnimatedPillSearchBar(
         }
 
         // iOS-Style Animated "Cancel" Button sliding in smoothly when focused
+        val reducedMotion = LocalReducedMotion.current
         AnimatedVisibility(
             visible = isFocused || textFieldValue.text.isNotEmpty(),
             enter = slideInHorizontally(
                 initialOffsetX = { it / 2 },
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
-            ) + fadeIn(animationSpec = tween(180)) + expandHorizontally(),
+                animationSpec = AppMotion.standardIntOffsetSpec(reducedMotion)
+            ) + fadeIn(animationSpec = AppMotion.fadeInSpec(reducedMotion, 180)) + expandHorizontally(
+                animationSpec = AppMotion.standardIntSizeSpec(reducedMotion)
+            ),
             exit = slideOutHorizontally(
                 targetOffsetX = { it / 2 },
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
-            ) + fadeOut(animationSpec = tween(150)) + shrinkHorizontally()
+                animationSpec = AppMotion.standardIntOffsetSpec(reducedMotion)
+            ) + fadeOut(animationSpec = AppMotion.fadeOutSpec(reducedMotion, 150)) + shrinkHorizontally(
+                animationSpec = AppMotion.standardIntSizeSpec(reducedMotion)
+            )
         ) {
             Text(
                 text = "Cancel",
@@ -251,9 +258,8 @@ fun AnimatedPillSearchBar(
                     color = MaterialTheme.colorScheme.primary
                 ),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(AppShapes.Small)
                     .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         textFieldValue = TextFieldValue("")
                         onQueryChange("")
                         focusManager.clearFocus()
@@ -290,7 +296,7 @@ private fun CyclingSearchPlaceholder(
             fontSize = 14.sp,
             fontWeight = FontWeight.Normal
         ),
-        color = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF8E8E93),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
